@@ -111,6 +111,7 @@ export function phaseOf(versions: Meta[], m: Meta): number {
     return of === "anim" || of === "anim_edit" ? 4 : RIG.has(of) ? 3 : 2;
   }
   if (PREPARED.has(m.step)) return 2;
+  if (m.step === "vecshape" || m.step === "direct3d") return 1;
   if (!hasGlb(m)) return 0;
   // a mesh: still raw from the generator (or a Blender/Claude edit of it) = Generate; prepared before,
   // retextured, or imported = Prepare
@@ -135,6 +136,8 @@ const STEPS: Record<string, string> = {
   brief: "Description",
   concepts: "Concept images",
   prep: "Cut-out reference",
+  vecshape: "VecShape mesh",
+  direct3d: "Direct3D V3 mesh",
   canon: "Re-posed reference",
   transform: "Moved model",
   blender: "Blender edit",

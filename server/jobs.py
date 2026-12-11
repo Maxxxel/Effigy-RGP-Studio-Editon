@@ -123,6 +123,8 @@ def _pump(job_of, stream) -> None:
 
 # the environment each step runs in (the rest: .venv-ml), and the uv dependency group that makes each one
 STEP_VENV = {
+    "direct3d": ".venv-direct3d",
+    "vecshape": ".venv-direct3d",
     "rig_skin": ".venv-skin",
     "hunyuan": ".venv-hunyuan",
     "motion": ".venv-kimodo",
@@ -155,6 +157,8 @@ def _python(step: str) -> str:
         return sys.executable
     venv = STEP_VENV.get(step, ".venv-ml")
     if not (exe := venv_python(venv)).is_file():
+        if venv == ".venv-direct3d":
+            raise RuntimeError(f"{step} needs the optional install-direct3d.bat setup.")
         raise RuntimeError(
             f"{venv} missing: install its feature in Setup (or UV_PROJECT_ENVIRONMENT={venv} uv sync "
             f"--frozen --group {VENV_GROUP[venv]})"
@@ -325,7 +329,13 @@ def _key(job: Job) -> tuple:
     """What a resident worker holds: its step and the model its params pick (trellis2's `weights`). M45: a
     switch of model happens in a fresh process: swapping in place peaked at 21 GB of host RAM (the freed
     model's heap stays with the process) and left the 32 GB laptop paging."""
-    return job.step, presets.variant(job.step, job.params)
+    model = presets.variant(job.step, job.params)
+    if job.step == "trellis2":
+        if job.params.get("op") == "texture":
+            model = "texture"
+        elif model == "fast" and job.params.get("pipeline_type") == "512":
+            model = "fast_512"
+    return job.step, model
 
 
 def _resident(job: Job) -> bool:
@@ -415,9 +425,14 @@ def submit(
     if (
         name := params.get("preset")
     ) is not None:  # a preset's name stands for its params (agent 2026-10-11)
-        if name == "best" and step in presets.PRESETS:  # M46b: the best this card fits
+        if name == "best" and step == "trellis2":  # M46b: the best this card fits
+            from server import machine
+
             total = v[0] / 1024 if (v := _smi("memory.total")) else None
-            name = presets.best(step, presets.budget_gb(total) if total else None)
+            if total and 15 <= total <= 17 and machine.legion():
+                name = "fast"
+            else:
+                name = presets.best(step, presets.budget_gb(total) if total else None)
         if name not in presets.PRESETS.get(step, {}):
             raise ApiError(
                 400,
@@ -599,6 +614,8 @@ def _oom_message(step: str, need: float | None, budget: float | None, message: s
     """A step's own OOM, with what it may use here and what it measured on the reference laptop."""
     here = f": it may use {budget:.1f} GB of this GPU" if budget else ""
     there = f", it needed about {need:.1f} GB on the 16 GB reference laptop" if need else ""
+    if step in ("direct3d", "vecshape"):
+        there = f", estimated budget {need:.1f} GB" if need else ""
     return f"{step} ran out of video memory{here}{there} ({message})"
 
 

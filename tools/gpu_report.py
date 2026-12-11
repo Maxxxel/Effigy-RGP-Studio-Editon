@@ -37,7 +37,16 @@ FAST, FAITHFUL = (PRESETS["trellis2"][w] | {"seed": SEED} for w in ("fast", "fai
 # Fast worker stays resident through its probes, and each family's riskiest setting comes last.
 PROBES = [
     ("prep", "prep", {}, "fast faithful", "upload"),
+    ("draft", "trellis2", PRESETS["trellis2"]["draft"] | {"seed": SEED}, "fast", "prep"),
     ("fast", "trellis2", FAST, "fast", "prep"),
+    ("vecshape", "vecshape", PRESETS["vecshape"]["int8"] | {"seed": SEED}, "vecshape", "prep"),
+    (
+        "direct3d",
+        "direct3d",
+        PRESETS["direct3d"]["balanced"] | {"seed": SEED},
+        "direct3d",
+        "vecshape",
+    ),
     ("fast-1536", "trellis2", FAST | {"pipeline_type": "1536_cascade"}, "fast", "prep"),
     ("clean", "clean", {}, None, "fast"),
     ("remesh", "remesh", {"faces": 10_000}, None, "clean"),
@@ -187,6 +196,7 @@ def probe(
         return row | {
             "torch_peak_gb": m.get("peak_vram_gb", m.get("vram_peak_gb")),  # bake: vram_peak_gb
             "torch_reserved_gb": m.get("peak_reserved_gb"),
+            "faces": m.get("faces"),
             # M46a: where the model ran (canon's offload, Kimodo's text encoder), and a resident worker's load
             **{
                 k: m[k]
@@ -237,11 +247,19 @@ def report(api: str, out: Path | None, only: set[str] | None, keep: bool) -> tup
     slug = re.sub(r"\W+", "-", rep["gpu"] or "gpu").strip("-").lower()
     out = out or Path(f"gpu-report-{slug}-{time.strftime('%Y%m%d-%H%M')}.json")
     have = installed(api)
+    if only and only.intersection({"vecshape", "direct3d"}):
+        optional = call(api, "GET", "/api/setup/geometry")
+        if optional["vecshape"]:
+            have.add("vecshape")
+        if optional["resolution"] >= 1024:
+            have.add("direct3d")
     asset = call(api, "POST", "/api/assets", {"name": "gpu report"})["id"]
     try:
         up = call(api, "PUT", f"/api/assets/{asset}/upload/{IMAGE.name}", raw=IMAGE.read_bytes())
         versions = {"upload": up["version"]}
         for spec in PROBES:
+            if only is None and spec[0] in {"draft", "vecshape", "direct3d"}:
+                continue  # additional RGP probes run only on request
             if only is None or spec[0] in only:
                 rep["probes"].append(probe(api, asset, versions, have, spec, rep["budget_gb"]))
                 # after every probe: an interrupted run keeps what ran

@@ -59,7 +59,8 @@ export type Model = {
   bytes: number;
   missing_bytes: number;
 };
-export type Check = { id: string; level: "ok" | "warn" | "bad"; label: string; detail: string; budget_gb?: number; too_big?: TooBig[] };
+export type GeometryStatus = { vecshape: boolean; resolution: number };
+export type Check = { id: string; recommended?: string; level: "ok" | "warn" | "bad"; label: string; detail: string; budget_gb?: number; too_big?: TooBig[] };
 // M45: a variant this card can never run; M46b: the 3D model by its preset, `reason` when the card cannot run it at
 // all; M46c: `group`, the download that variant needs
 export type TooBig = { step: string; param: string | null; value: string | null; need_gb: number | null; reason?: string; group?: string };
@@ -180,6 +181,7 @@ export const api = {
   models: () => call<Model[]>("GET", "/api/models"),
   installModels: (group: string, repair = false) => call<{ job_id: string }>("POST", "/api/models/install", { group, repair }),
   environments: () => call<Env[]>("GET", "/api/environments"),
+  geometry: () => call<GeometryStatus>("GET", "/api/setup/geometry"),
   machine: () => call<Check[]>("GET", "/api/setup/machine"),
   folder: () => call<Folder>("GET", "/api/setup/folder"),
   libraries: () => call<Libraries>("GET", "/api/libraries"),

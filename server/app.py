@@ -413,6 +413,30 @@ def steps():
     return {name: PRESETS.get(name, {}) for name in names}
 
 
+@app.get("/api/setup/geometry")
+def geometry():
+    """File presence only. The optional installer verifies hashes on install or repair."""
+    from tools import install_direct3d as ext
+
+    root = settings.models_root()
+
+    def available(step, resolution):
+        return (
+            jobs.venv_python(".venv-direct3d").is_file()
+            and (ext.SOURCES[step][0] / step / "pipeline.py").is_file()
+            and all(
+                (root / folder / name).is_file()
+                for _, _, folder, files in ext._models(step, resolution)
+                for name in files
+            )
+        )
+
+    return {
+        "vecshape": available("vecshape", 512),
+        "resolution": next((r for r in reversed(ext.STAGES) if available("direct3d", r)), 0),
+    }
+
+
 class Install(BaseModel):
     group: str
     repair: bool = False  # also test the environment and the files' sizes and hashes (M35b)

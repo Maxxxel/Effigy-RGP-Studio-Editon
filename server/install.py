@@ -151,8 +151,13 @@ def too_big(group: str) -> str | None:
 def presets() -> list[dict]:
     """Each preset with what it puts on disk (shared entries once) and what is still to download; Everything
     leaves out what this card cannot use (M46c)."""
+    from server import machine
+
+    use_fast = machine.legion()
     out = []
     for key, name, what, groups in PRESETS:
+        if use_fast and key != "everything":
+            groups = ["fast" if g == "faithful" else g for g in groups]
         groups = [g for g in groups if not too_big(g)]
         rows = [models.state(e) for e in models.entries() if set(e["groups"]) & set(groups)]
         want, have = sum(r["want"] for r in rows), sum(r["have"] for r in rows)

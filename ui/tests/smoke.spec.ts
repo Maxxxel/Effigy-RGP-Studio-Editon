@@ -195,6 +195,8 @@ async function mockAsset(page: Page, id: string, versions: any[], extra: Record<
   const posted: [string, any][] = [];
   const outputs: Record<string, Record<string, string>> = {
     prep: { image: "image.png", image_rgb: "image_rgb.png", crop: "crop.json" },
+    vecshape: { mesh: "mesh.glb" },
+    direct3d: { mesh: "mesh.glb" },
     trellis2: { mesh: "hi.glb", ovoxel: "ovoxel.npz", preview: "preview.png" },
     clean: { mesh: "mesh.glb", report: "report.json" },
     remesh: { mesh: "mesh.glb", report: "report.json" },
@@ -3669,7 +3671,7 @@ test("Generate: the best preset for the card by default, the user's pick kept, a
   // an RTX 20 card (7.5): every preset greyed out with the reason, Generate disabled
   await page.unroute("**/api/setup/machine");
   const why = "not supported: the 3D models need an RTX 30 series card or newer";
-  await fakeCard(page, 22.6, ["faithful-hd", "faithful-hq", "faithful", "fast"].map((n) => [n, 0]) as [string, number][], why);
+  await fakeCard(page, 22.6, ["faithful-hd", "faithful-hq", "faithful", "fast", "draft"].map((n) => [n, 0]) as [string, number][], why);
   await page.reload();
   await expect(panel.locator("p.note", { hasText: why })).toHaveText(why); // nothing else fits: no "Another generator"
   await expect(panel).not.toContainText("Recommended for this GPU");
@@ -3777,4 +3779,30 @@ test("A 2D picture can be redrawn with a mask kept as it is (M61)", async ({ pag
   await form.getByRole("button", { name: "Redraw the picture" }).click();
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0]).toEqual(["redraw", { op: "redraw", key: "image_0", factor: 1, prompt: "a painted mural", strength: 0.35, protect: "020_upload" }]);
+});
+
+test("RGP: Legion profile, optional VecShape to Direct3D, then texture on unwrapped geometry", async ({ page }) => {
+  const posted = await mockAsset(page, "mock_legion", [
+    { version: "010_upload", step: "upload", parent: null, outputs: { image: "image.png" } },
+    { version: "020_prep", step: "prep", parent: "010_upload", outputs: { image: "image.png", image_rgb: "image_rgb.png", cameras: "cameras.json" } },
+  ]);
+  await page.route("**/api/models", (r) => r.fulfill({ json: [] }));
+  await page.route("**/api/setup/machine", (r) => r.fulfill({ json: [{ id: "gpu", level: "ok", recommended: "fast", budget_gb: 14.6, too_big: [] }] }));
+  await page.route("**/api/setup/geometry", (r) => r.fulfill({ json: { vecshape: true, resolution: 1024 } }));
+  await page.goto("/#/asset/mock_legion?version=020_prep");
+  await expect(page.locator("#generate")).toContainText("Fast — Recommended");
+  await page.getByRole("button", { name: "Draft · 512" }).click();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Draft · 512" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByText("VecShape INT8 · optional geometry").click();
+  await page.getByLabel("Use all views").check();
+  await page.getByLabel("Geometry seed").fill("0");
+  await page.getByRole("button", { name: "Generate and refine" }).click();
+  await expect(page).toHaveURL(/040_direct3d/);
+  expect(posted).toEqual([["vecshape", { preset: "int8", seed: 0 }], ["direct3d", { preset: "balanced", multiview: true, seed: 0 }]]);
+  await page.getByLabel("Generate PBR textures").check();
+  await page.getByRole("button", { name: "Prepare model", exact: true }).click();
+  await expect(page).toHaveURL(/090_validate/);
+  expect(posted.map(([s]) => s)).toEqual(["vecshape","direct3d","clean","remesh","uv","trellis2","validate"]);
+  expect(posted[5][1]).toEqual({preset: "retexture", texture_size: 2048});
 });

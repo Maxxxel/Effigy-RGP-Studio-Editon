@@ -113,6 +113,8 @@ STEP_LABELS = {
     "brief": "Description",
     "concepts": "Concept images",
     "prep": "Cut-out reference",
+    "vecshape": "VecShape mesh",
+    "direct3d": "Direct3D V3 mesh",
     "canon": "Re-posed reference",
     "transform": "Moved model",
     "blender": "Blender edit",

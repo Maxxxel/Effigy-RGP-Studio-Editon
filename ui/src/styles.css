@@ -1527,6 +1527,15 @@ ul.cards {
     grid-template-columns: min(360px, 36%) minmax(0, 1fr) 304px;
   }
 }
+@media (min-width: 900px) and (max-width: 1080px) {
+  .ws-title {
+    padding: 0 8px;
+    gap: 8px;
+  }
+  .stages button {
+    padding: 0 5px;
+  }
+}
 @media (max-width: 899px) {
   #root {
     height: auto;

@@ -10,6 +10,7 @@ import { Actions2D, PictureForm, SpritesForm, animatable, tools2D } from "./pixe
 import { EditorCanvas, EditorPanel, usePixelEditor } from "./pixel/Editor";
 import { PixelView, is2D, isSheet } from "./pixel/View";
 import { DrawForm } from "./pixel/Panels";
+import { Geometry } from "./Geometry";
 import { Compare } from "./Compare";
 import { ANIM_TYPES, ImportInfo, ImportPage, OriginalFile } from "./Import";
 import { Transport, useTransportKeys } from "./anim/Transport";
@@ -1656,6 +1657,8 @@ const STEP_ACTS: Record<string, string> = {
   redraw: "Redrawing the picture",
   sprites: "Rendering sprites",
   trellis2: "Generating the 3D model",
+  vecshape: "Generating geometry with VecShape",
+  direct3d: "Refining geometry with Direct3D V3",
   clean: "Cleaning",
   remesh: "Simplifying",
   uv: "Unwrapping",
@@ -1834,12 +1837,12 @@ function Workspace(props: {
     if (version && version !== v.version) props.pick(version);
   };
   const opens = (t: Task, i: number): (() => void) | null => {
-    const at = (step: string) => {
-      const x = newest((y) => y.step === step && y.params?.op !== "texture");
+    const at = (...steps: string[]) => {
+      const x = newest((y) => steps.includes(y.step) && y.params?.op !== "texture");
       return x ? () => goTab(i, x.version) : null;
     };
     if (t.id === "generate") return at("prep");
-    if (t.id === "prepare") return at("trellis2");
+    if (t.id === "prepare") return at("trellis2", "vecshape", "direct3d");
     return inTab(i).some(fits) ? () => goTab(i) : null;
   };
   // a cut-out can be compared with the picture it came from
@@ -2828,8 +2831,11 @@ function ToolBody(props: {
     }
     case "prepare": {
       const from = RECIPE.some(([s]) => s === v.step) ? v.step : ""; // an interrupted preparation goes on from its last step
+      const ref = line[1];
       return (
         <section id="prepare">
+          {ref?.step === "prep" && ["vecshape", "trellis2"].includes(v.step) &&
+            <Geometry key={v.version} version={v} reference={ref} submit={(jobs) => props.chain(props.asset, v.version, jobs)} />}
           <PrepareForm key={tool} {...props} from={from} button={from ? "Continue preparation" : "Prepare model"} />
         </section>
       );
@@ -2973,6 +2979,7 @@ const GENERATORS: Record<string, [string, string]> = {
   "faithful-hq": ["Faithful, high quality", "Pixal3D, 20 steps and 4K textures: about a quarter longer than Faithful."],
   faithful: ["Faithful", "Pixal3D: follows the picture closely."],
   fast: ["Fast", "TRELLIS.2: another model, needs less memory."],
+  draft: ["Draft", "TRELLIS.2 at 512, 8 steps, 1K texture and up to 50k triangles. Skips loading both 1024 checkpoints."],
 };
 const PICKED = "effigy.generator"; // the generator the user chose, this browser only
 
@@ -3015,7 +3022,9 @@ function GeneratePanel(props: {
   const tooBig = (n: string) => gpu?.too_big?.find((t) => t.step === "trellis2" && t.value === n);
   const why = (t: NonNullable<ReturnType<typeof tooBig>>) => t.reason ?? `Needs about ${t.need_gb} GB of video memory; this GPU allows ${gpu?.budget_gb} GB.`;
   // M46b: the best this card runs (server order: best first) is the default, quality over speed (the owner)
-  const best = gpu === undefined ? undefined : names.find((n) => !tooBig(n)) ?? names[0];
+  const preferred = gpu?.recommended;
+  const best = gpu === undefined ? undefined :
+    preferred && names.includes(preferred) && !tooBig(preferred) ? preferred : names.find((n) => !tooBig(n)) ?? names[0];
   const chosen = (names.includes(preset) && !tooBig(preset) ? preset : best) ?? "";
   const seedOk = seed === "" || Number.isInteger(Number(seed));
   const [name, blurb] = GENERATORS[chosen] ?? [chosen, ""];
@@ -3037,6 +3046,15 @@ function GeneratePanel(props: {
         {name}
         {chosen === best && !tooBig(chosen) && names.length > 1 ? " — Recommended for this GPU" : ""} <span className="muted">{blurb}</span>
       </p>
+      {preferred === "fast" && !tooBig("fast") && (
+        <div className="stack">
+          <small className="muted">Legion 7 · RTX 3080 Laptop · 16 GB VRAM</small>
+          <div>
+            <button className="small" aria-pressed={chosen === "draft"} onClick={() => setPreset("draft")}>Draft · 512</button>{" "}
+            <button className="small" aria-pressed={chosen === "fast"} onClick={() => setPreset("fast")}>Fast · 1024</button>
+          </div>
+        </div>
+      )}
       {chosen && props.missing(group) ? (
         <>
           <p className="note warn">The {short} generator's files weren't found. Your reference stays here.</p>
@@ -3066,6 +3084,7 @@ function GeneratePanel(props: {
           Generate 3D
         </button>
       )}
+      <Geometry key={props.version.version} version={props.version} reference={props.version} submit={(jobs) => props.chain(props.asset, props.version.version, jobs)} />
       {pose && (
         <>
           <p className="muted">A character? Put it in a standing A-pose first, arms a little away from the body: it rigs and animates better (about a minute).</p>
@@ -3146,7 +3165,7 @@ function GeneratePanel(props: {
 }
 
 // the rest of the game-ready recipe after `from` ("" = all of it), with friendly, validated fields
-function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; chain: Chain; from: string; button: string; only?: string }) {
+function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; chain: Chain; from: string; button: string; only?: string; missing: (group: string) => boolean }) {
   const [faces, setFaces] = useState("10000");
   const [quads, setQuads] = useState(false); // M18: QuadriFlow; the budget then counts quads (2 triangles each)
   const [size, setSize] = useState("2048");
@@ -3158,11 +3177,14 @@ function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; ch
   const [close, setClose] = useState(""); // remesh: slits up to this many mm shut first; "" = off
   const [detaper, setDetaper] = useState(false); // bake: a flat prop's perspective taper undone
   const [bakeSource, setBakeSource] = useState("auto");
+  const [texture, setTexture] = useState(false);
+  const vec = !props.only && !generated(props.versions, props.version) && ancestors(props.versions, props.version).some((a) => a.step === "vecshape");
   const [busy, run] = useBusy();
   const v = props.version;
   const todo = (props.only ? RECIPE.filter(([s]) => s === props.only) : RECIPE.slice(RECIPE.findIndex(([s]) => s === props.from) + 1)).filter(
     ([s]) => s !== "bake" || bakeable(props.versions, v),
   ); // `only`: just that one step, on this version
+  if (vec && texture && !props.missing("fast")) todo.splice(todo.length - 1, 0, ["trellis2", "texture"]);
   const has = (s: string) => todo.some(([t]) => t === s);
   const prior = budgetOf(ancestors(props.versions, v));
   const n = Number(faces);
@@ -3176,6 +3198,7 @@ function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; ch
   const params: Record<string, object> = {
     clean: { ...(h ? { height_m: h } : {}), level: upright, ...(straighten ? { straighten: true } : {}), ...(press ? { press_to_floor: true } : {}), ...(solid ? { cleanup: true } : {}) },
     remesh: { faces: n, ...(quads ? { topology: "quad" } : {}), ...(mm ? { close: mm / 1000 } : {}) },
+    trellis2: { preset: "retexture", texture_size: Number(size) },
     bake: { texture_size: Number(size), source: bakeSource, ...(detaper ? { detaper: true } : {}) },
     validate: has("remesh") ? { max_triangles: triBudget(n, quads && "quad") } : prior ? { max_triangles: prior } : {},
   };
@@ -3263,7 +3286,14 @@ function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; ch
           <input type="number" min={100} max={2000000} step={1000} value={faces} onChange={(e) => setFaces(e.target.value)} />
         </label>
       )}
-      {has("bake") && (
+      {vec && (props.missing("fast") ? (
+        <p className="muted">Geometry only. <a href={setupAt("fast")}>Install Fast to generate PBR textures.</a></p>
+      ) : (
+        <label className="check">
+          <input type="checkbox" checked={texture} onChange={(e) => setTexture(e.target.checked)} /> Generate PBR textures with TRELLIS.2
+        </label>
+      ))}
+      {(has("bake") || has("trellis2")) && (
         <label>
           Texture size
           <select value={size} onChange={(e) => setSize(e.target.value)}>
@@ -6551,16 +6581,14 @@ function Setup(props: {
       <p className="muted">When you export, these lines are written into CREDITS.txt. Put them in your game's credits.</p>
       <div id="attributions" className="note">
         <ul>
-          {licences
-            .filter((r) => r.attribution)
-            .map((r) => (
-              <li key={r.name}>
-                <strong className="attribution">{r.attribution}</strong>{" "}
-                <span className="muted">
-                  ({r.name}, {r.license})
-                </span>
-              </li>
-            ))}
+          {Array.from(new Set(licences.map((r) => r.attribution).filter(Boolean))).map((credit) => (
+            <li key={credit}>
+              <strong className="attribution">{credit}</strong>{" "}
+              <span className="muted">
+                ({licences.filter((r) => r.attribution === credit).map((r) => `${r.name}, ${r.license}`).join("; ")})
+              </span>
+            </li>
+          ))}
         </ul>
       </div>
       <h2>Developer options</h2>
