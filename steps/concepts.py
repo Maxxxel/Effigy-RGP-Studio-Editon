@@ -1,6 +1,6 @@
-"""brief → N candidate images, gated and ranked (IMPLEMENTATION.md M10). Needs the GPU (Z-Image-Turbo).
+"""brief → N candidate images, gated and ranked (IMPLEMENTATION.md M10). Needs the GPU.
 
-op run: params {"n": 4, "seed": int, "steps": 9}. Outputs cand_<k>.png + scores.json (research 07 §3 gates).
+op run: optional generator "krea" (8 steps) or "zimage" (default, 9 steps), n=4, seed. Outputs cand_<k>.png + scores.json (research 07 §3 gates).
 op image (the 2D track, research 15 §5.2, M50): pictures of any aspect, no gates: params
   prompt: the text (default: the parent brief's prompt_full; one of the two is needed)
   width, height: multiples of 64 from 256 to 2048 (default 1024 × 1024; 1920 × 1088 is 16:9)
@@ -356,21 +356,9 @@ def _tile_result(tile: Image.Image, before: float, out: Path, p, seconds, models
     }
 
 
-def run(op, in_dir, out_dir, params):
-    if op in ("image", "tile"):
-        return _image(in_dir, Path(out_dir), params, tile=op == "tile")
-    if op != "run":
-        raise StepError(
-            "bad_params", f"op {op!r}: run (concept candidates), image (pictures) or tile"
-        )
-    if not in_dir or not (Path(in_dir) / "brief.yaml").is_file():
-        raise StepError("missing_input", "concepts needs a brief version")
-    brief = yaml.safe_load((Path(in_dir) / "brief.yaml").read_text(encoding="utf-8"))
-    n, seed = params.get("n", 4), params.get("seed", random.randrange(2**31))
-    t0, out = time.time(), Path(out_dir)
+def _zimage_candidates(prompts, seed, steps, out):
+    n = len(prompts)
     pipe = _pipeline()
-    suffixes = variants(brief.get("category", "prop"))
-    prompts = {k: brief["prompt_full"] + suffixes[k % len(suffixes)] for k in range(n)}
     # ~4B text encoder + ~6B DiT don't fit together under 14.5 GB: encode every prompt once with the DiT
     # off the card, then the DiT on the GPU for all images (model offload swapped both per image: ~60 s each)
     progress(0.05, "encoding prompts")
@@ -389,7 +377,7 @@ def run(op, in_dir, out_dir, params):
             prompt_embeds=[embeds[k]],
             height=1024,
             width=1024,
-            num_inference_steps=params.get("steps", 9),
+            num_inference_steps=steps,
             guidance_scale=0.0,  # Turbo is distilled without CFG
             generator=torch.Generator("cpu").manual_seed(seed + k),
         ).images[0]
@@ -397,6 +385,51 @@ def run(op, in_dir, out_dir, params):
         progress(0.1 + 0.8 * (k + 1) / n, f"candidate {k + 1}/{n}")
     pipe.transformer.to("cpu")  # resident: the card is free for the gates and the next steps
     torch.cuda.empty_cache()
+
+
+def run(op, in_dir, out_dir, params):
+    generator = params.get("generator", "zimage")
+    disk = params.get("disk", False)
+    if type(disk) is not bool or (disk and generator != "krea"):
+        raise StepError("bad_params", "disk is a boolean option for Krea only.")
+    if generator not in ("zimage", "krea") or (generator == "krea" and op != "run"):
+        raise StepError(
+            "bad_params", "Use krea or zimage for 3D concepts. Pictures and tiles use zimage."
+        )
+    if op in ("image", "tile"):
+        return _image(in_dir, Path(out_dir), params, tile=op == "tile")
+    if op != "run":
+        raise StepError(
+            "bad_params", f"op {op!r}: run (concept candidates), image (pictures) or tile"
+        )
+    if not in_dir or not (Path(in_dir) / "brief.yaml").is_file():
+        raise StepError("missing_input", "concepts needs a brief version")
+    brief = yaml.safe_load((Path(in_dir) / "brief.yaml").read_text(encoding="utf-8"))
+    n, seed = params.get("n", 4), params.get("seed", random.randrange(2**31))
+    t0, out = time.time(), Path(out_dir)
+    if generator == "krea" and (
+        type(n) is not int or not 1 <= n <= 4 or type(seed) is not int or not 0 <= seed <= 2**53 - n
+    ):
+        raise StepError("bad_params", "Krea expects 1–4 candidates and unsigned seeds below 2^53.")
+    suffixes = variants(brief.get("category", "prop"))
+    prompts = {k: brief["prompt_full"] + suffixes[k % len(suffixes)] for k in range(n)}
+    if generator == "krea":
+        from steps import _krea
+        from tools import install_krea
+
+        torch.cuda.empty_cache()
+        for k, prompt in prompts.items():
+            progress(0.05 + 0.85 * k / n, f"Krea 2 Turbo · candidate {k + 1}/{n}")
+            image = _krea.generate(
+                prompt, seed + k, 1024, 1024, params.get("steps", 8), work_dir=out, disk=disk
+            )
+            image.save(out / f"cand_{k}.png")
+        models = [{"id": repo, "revision": rev} for _, repo, rev, _, _ in install_krea.PINNED]
+        licenses = [m["id"] for m in models] + ["krea/Krea-2-Turbo", "leejet/stable-diffusion.cpp"]
+    else:
+        _zimage_candidates(prompts, seed, params.get("steps", 9), out)
+        models = [{"id": MODEL, "revision": REVISION}]
+        licenses = [MODEL]
 
     progress(0.92, "gates")
     model = _birefnet.load()
@@ -414,14 +447,13 @@ def run(op, in_dir, out_dir, params):
         "outputs": outputs,
         "metrics": {
             "seconds": round(time.time() - t0, 1),
-            "peak_vram_gb": round(peak, 2),
+            # Krea runs outside PyTorch. Only the segmentation pass is tracked here.
+            ("mask_peak_vram_gb" if generator == "krea" else "peak_vram_gb"): round(peak, 2),
+            "generator": generator,
             "seed": seed,
         },
-        "models": [
-            {"id": MODEL, "revision": REVISION},
-            {"id": _birefnet.MODEL, "revision": _birefnet.REVISION},
-        ],
-        "licenses": [MODEL, _birefnet.MODEL],
+        "models": [*models, {"id": _birefnet.MODEL, "revision": _birefnet.REVISION}],
+        "licenses": [*licenses, _birefnet.MODEL],
     }
 
 

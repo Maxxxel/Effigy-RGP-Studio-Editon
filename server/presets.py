@@ -65,7 +65,10 @@ PRESETS = {
 GENERATE = [name for name, p in PRESETS["trellis2"].items() if p["op"] == "generate"]
 # M46c: a download group only a bigger card can use, and the (step, params) whose need decides: Setup offers it, and
 # "Everything" includes it, only where that fits (server/install)
-GROUP_NEED = {"refine-full": ("refine", {"tile": "full"})}
+GROUP_NEED = {
+    "refine-full": ("refine", {"tile": "full"}),
+    "krea": ("concepts", {"generator": "krea"}),
+}
 # M46b: the card the app is built for (the RTX 5080 Laptop, 15.92 GB): a setting it cannot run is an extra for bigger
 # cards, never a warning (server/machine.check)
 REFERENCE_GB = 15.92
@@ -163,6 +166,10 @@ def ram_need(step: str, params: dict) -> float | None:
     """The host RAM (GB) `step` needs to load its models in a fresh process with `params`; None: not measured."""
     if step == "trellis2" and params.get("pipeline_type") == "1536_cascade":
         return RAM_HD_GB
+    if step == "concepts" and params.get("generator") == "krea":
+        return (
+            8 if params.get("disk") is True else 16
+        )  # estimated free host RAM with disk/CPU offload
     return RAM_GB.get(step)
 
 
@@ -203,6 +210,10 @@ def need_gb(step: str, params: dict) -> float | None:
     """The VRAM `step` needs with `params`; None: not measured. An unknown value counts as the largest."""
     # Optional engines: planning allowances, not Effigy measurements. Keep them out of
     # the core Setup requirements. The actual torch cap still tracks free VRAM at launch.
+    if step == "concepts" and params.get("generator") == "krea":
+        return 12.5  # estimated at 1024² with the Q6_K transformer and CPU offload
+    if step == "export" and params.get("sfx") is not None:
+        return 4.0  # planning allowance for short Stable Audio 3 Small-SFX clips
     if step == "vecshape":
         return 8.0
     if step == "direct3d":

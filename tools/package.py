@@ -23,6 +23,8 @@ KEEP = {
     "uv.lock",
     ".python-version",
     "run.bat",
+    "effigy.bat",
+    "connect-codex.bat",
     "install-direct3d.bat",
     "benchmark-legion.bat",
     "requirements-ml-rocm.txt",  # run.bat on an AMD card

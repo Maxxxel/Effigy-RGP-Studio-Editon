@@ -138,3 +138,12 @@
 - {name: scikit-image, kind: code, license: BSD-3-Clause, commercial: true}
 - {name: cudavoxelize, kind: code, license: MIT, commercial: true, flag: "Direct3D V3 CUDA wheel, cf8be0d"}
 - {name: fillhole_cpp, kind: code, license: MIT, commercial: true, flag: "Direct3D V3 CUDA wheel, cf8be0d"}
+
+# RGP local concept generator, downloaded separately after licence acceptance.
+- {name: krea/Krea-2-Turbo, kind: weights, license: Krea 2 Community License, commercial: true, flag: "Conditional on less than USD 1M in trailing 12-month total revenue including affiliates, or separate licensing. Review prompts and outputs. https://www.krea.ai/krea-2-licensing"}
+- {name: realrebelai/KREA-2_GGUFs, kind: weights, license: Krea 2 Community License, commercial: true, flag: "Third-party Q6_K quantization of Krea 2 Turbo. Same revenue and content conditions as Krea 2."}
+- {name: Qwen/Qwen3-VL-4B-Instruct-GGUF, kind: weights, license: Apache-2.0, commercial: true, flag: "Q4_K_M text encoder for Krea 2."}
+- {name: Comfy-Org/Wan-2.1, kind: weights, license: Apache-2.0, commercial: true, flag: "Wan 2.1 VAE only."}
+- {name: leejet/stable-diffusion.cpp, kind: tool, license: MIT, commercial: true, flag: "Pinned local sd-cli.exe. Separate CUDA runtime subject to NVIDIA licence. No binaries in the Effigy distribution."}
+- {name: NVIDIA CUDA 12 runtime, kind: tool, license: NVIDIA CUDA Toolkit EULA, commercial: true, flag: "Downloaded separately with the optional Windows CUDA backend."}
+- {name: stabilityai/stable-audio-3-small-sfx, kind: weights, license: Stability AI Community License, commercial: true, flag: "Check registration and revenue conditions for commercial use. Includes T5Gemma under separate Gemma terms. https://huggingface.co/stabilityai/stable-audio-3-small-sfx"}

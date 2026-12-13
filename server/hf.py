@@ -15,6 +15,7 @@ from server.library import ApiError
 
 # the gated repos (tools/download_models.py) and the model groups that need them
 GATED = {
+    "stabilityai/stable-audio-3-small-sfx": ["sfx"],
     "facebook/dinov3-vitl16-pretrain-lvd1689m": ["fast", "faithful"],
     "meta-llama/Meta-Llama-3-8B-Instruct": ["kimodo"],
 }

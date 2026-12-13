@@ -5,6 +5,27 @@ description: Make game-ready 3D, 2D and texture/material assets with Effigy - ge
 
 # Effigy for agents
 
+## Complete RGP workflows
+
+Use `studio_status` for local resources and model groups, `describe_pipeline` for recipes and
+`list_clips` for available motions. Confirm required models are installed. A dry run checks the plan only.
+
+1. Call `run_pipeline` with a new `name` or an existing `asset_id` and optional `parent` version.
+   Use `game-prop` for an object, `game-character` for a humanoid, or `animated-export` for a rigged model.
+   Use `dry_run=true` to preview the steps. See `mcp/examples/scout-plan.json`. Use `dry_run=false` to execute.
+   For custom workflows send `steps` instead of a recipe. Use `describe_steps` to find operations and parameters.
+2. Save `pipeline_id` and check `pipeline_status` with `wait_s=30` until done, failed or cancelled.
+   On disconnect, call `list_pipelines` before retrying. Each new name creates another asset.
+   The backend must stay open. Cancel a whole chain with `cancel_pipeline`.
+3. Read the check step's version with `get_version`. Inspect the checklist and rig quality, and report
+   warnings or failures even if the export completed. Use `copy_export` with the export version and an
+   existing absolute `to_folder` when the user wants a copy. Report skipped items.
+
+For an audio reference use `sound_reference` with an existing asset and the user's chosen local PCM WAV
+(up to 10 s). Pass its single-use `id` as `options.sfx.reference` on that asset, together with a sound prompt.
+See `docs/howto/codex.md` for examples. Standard pipelines use Blender in the background without a separate
+Blender MCP server. The interactive Blender handoff is optional.
+
 ## Textures and materials
 
 Textures are their own assets (`kind="texture"`), and can also be edited on a model after rigging/animation.

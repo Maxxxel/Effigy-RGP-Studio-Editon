@@ -4,8 +4,8 @@
 
 <h1 align="center">Effigy</h1>
 
-**Red Guinea Pig Studio · Legion 7** — [Windows-Schnellstart auf Deutsch](docs/howto/legion-7.md) ·
-RTX 3080 Laptop 16 GB / 32 GB RAM · Draft & Fast · optional VecShape INT8 and Direct3D V3.
+**Red Guinea Pig Studio · Legion 7** — [Windows-Schnellstart auf Deutsch](docs/howto/legion-7.md) · [Codex, MCP und CLI](docs/howto/codex.md) ·
+RTX 3080 Laptop 16 GB / 32 GB RAM · Krea 2 Turbo · Draft & Fast · VecShape INT8 · Direct3D V3 · local sound prompts and microphone references.
 
 <p align="center">
   <b>Game-ready 3D assets, textures and 2D sprites from a picture or a sentence, made on your own GPU.</b><br>

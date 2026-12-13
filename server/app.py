@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 from sse_starlette import EventSourceResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -23,6 +23,7 @@ from server import (
     agent,
     batch,
     blender_client,
+    blender_install,
     clip_packs,
     hf,
     install,
@@ -32,7 +33,11 @@ from server import (
     look,
     machine,
     models,
+    pipelines,
+    presets,
+    recipes,
     settings,
+    soundrefs,
     storage,
     textures,
     thumbs,
@@ -47,6 +52,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @asynccontextmanager
 async def lifespan(app):
     yield
+    pipelines.shutdown()
     jobs.shutdown()
 
 
@@ -132,6 +138,8 @@ def get_asset(asset_id: str):
 def _idle(asset_id: str, versions: set[str] | None = None) -> None:
     """409 while a job works on this asset (on these versions, if given): it would write into a folder
     that's gone, or recreate one."""
+    if pipelines.active(asset_id):
+        raise ApiError(409, "busy", "A pipeline is using this asset. Wait or cancel it first.")
     for j in jobs.JOBS.values():
         if j.asset_id != asset_id:
             continue
@@ -225,6 +233,23 @@ def run_step(asset_id: str, step: str, body: RunStep):
 
 
 MAX_UPLOAD = 2**30  # 1 GB: a few minutes of 4K phone video
+
+
+@app.put("/api/assets/{asset_id}/sound-reference")
+async def sound_reference(asset_id: str, request: Request):
+    library.asset_dir(asset_id)
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > soundrefs.MAX_BYTES:
+            raise ApiError(413, "too_large", "Sound references may be up to 10 seconds.")
+        data.extend(chunk)
+    return await run_in_threadpool(soundrefs.put, asset_id, bytes(data))
+
+
+@app.delete("/api/assets/{asset_id}/sound-reference/{token}")
+def remove_sound_reference(asset_id: str, token: str):
+    soundrefs.path(asset_id, token).unlink(missing_ok=True)
+    return {"removed": True}
 
 
 @app.put("/api/assets/{asset_id}/upload/{name}")
@@ -413,6 +438,109 @@ def steps():
     return {name: PRESETS.get(name, {}) for name in names}
 
 
+class PipelineRequest(BaseModel, extra="forbid"):
+    asset_id: str = ""
+    name: str = ""
+    parent: str | None = None
+    recipe: str = ""
+    options: dict = {}
+    steps: list[dict] | None = None
+    dry_run: StrictBool = False
+
+
+@app.get("/api/pipelines/recipes")
+def recipe_catalogue():
+    return {"recipes": recipes.RECIPES, "options": recipes.build.__doc__}
+
+
+@app.post("/api/pipelines")
+def start_pipeline(body: PipelineRequest):
+    """Plan without any writes or run a chain with the app's own scheduler."""
+    if bool(body.recipe) == (body.steps is not None):
+        raise ApiError(400, "bad_params", "Supply either recipe or steps.")
+    if not body.recipe and body.options:
+        raise ApiError(
+            400, "bad_params", "Use params inside custom steps. Options apply to recipes."
+        )
+    if body.parent is not None and (not body.asset_id or not body.parent):
+        raise ApiError(400, "bad_params", "A parent version requires an existing asset_id.")
+    if body.asset_id and body.name.strip():
+        raise ApiError(400, "bad_params", "Set asset_id to continue or name to create a new asset.")
+    plan = recipes.build(body.recipe, body.options, body.parent) if body.recipe else body.steps
+    asset_id = body.asset_id
+    if body.dry_run:
+        return pipelines.start(asset_id, body.parent, plan, dry_run=True)
+    if not asset_id:
+        if not body.name.strip():
+            raise ApiError(
+                400, "bad_params", "Supply name for a new asset, or asset_id to continue."
+            )
+        # Reject malformed chains before creating an asset. A dry run starts no work.
+        preview = pipelines.start("", None, plan, dry_run=True)
+        if any(
+            row["step"] == "export" and "reference" in row["params"].get("sfx", {})
+            for row in preview["steps"]
+        ):
+            raise ApiError(
+                400,
+                "bad_params",
+                "Create the asset first and upload its sound reference before submitting.",
+            )
+        asset_id = library.create_asset(body.name.strip())["id"]
+    return pipelines.start(asset_id, body.parent, plan)
+
+
+@app.get("/api/pipelines")
+def recent_pipelines(asset_id: str = ""):
+    return {"pipelines": pipelines.status_list(asset_id)}
+
+
+@app.get("/api/pipelines/{pipeline_id}")
+def pipeline_status(pipeline_id: str):
+    return pipelines.status(pipeline_id)
+
+
+@app.post("/api/pipelines/{pipeline_id}/cancel")
+def cancel_pipeline(pipeline_id: str):
+    return pipelines.cancel(pipeline_id)
+
+
+@app.get("/api/studio")
+def studio_status():
+    """Snapshot only. Do not download anything, start Blender, or sign in to model providers."""
+    gpu = machine._gpu()
+    memory = jobs._smi("memory.free") if gpu else None
+    ram, available = presets.ram_gb()
+    groups = {}
+    for row in models.listing():
+        for group in row["groups"]:
+            info = groups.setdefault(group, {"installed": True, "missing_bytes": 0})
+            info["installed"] &= row["installed"]
+            info["missing_bytes"] += row["missing_bytes"]
+    return {
+        "gpu": {
+            "name": gpu[0],
+            "total_gb": gpu[1],
+            "free_gb": round(memory[0] / 1024, 2) if memory else None,
+        }
+        if gpu
+        else None,
+        "ram_gb": round(ram, 2),
+        "free_ram_gb": round(available, 2),
+        "model_groups": groups,
+        "geometry": geometry(),
+        "environments": {
+            v: jobs.venv_python(v).is_file()
+            for v in (*jobs.VENV_GROUP, ".venv-sfx", ".venv-direct3d")
+        },
+        "blender_installed": blender_install.blender_exe().is_file(),
+        "recipes": recipes.RECIPES,
+        "active_jobs": [
+            j.public() for j in list(jobs.JOBS.values()) if j.status in ("queued", "running")
+        ],
+    }
+
+
 @app.get("/api/setup/geometry")
 def geometry():
     """File presence only. The optional installer verifies hashes on install or repair."""
@@ -439,6 +567,7 @@ def geometry():
 
 class Install(BaseModel):
     group: str
+    accept_krea_license: StrictBool = False
     repair: bool = False  # also test the environment and the files' sizes and hashes (M35b)
 
 
@@ -449,6 +578,10 @@ def list_models():
 
 @app.post("/api/models/install", status_code=202)
 def install_models(body: Install):
+    if body.group == "krea" and not body.accept_krea_license:
+        raise ApiError(
+            400, "bad_request", "Review and accept the Krea 2 Community License in Setup first."
+        )
     return {"job_id": install.install(body.group, body.repair).id}
 
 
@@ -738,7 +871,8 @@ def files(asset_id: str, path: str):
     """Anything inside one asset folder, served inert (INERT); FileResponse handles Range, no gzip."""
     base = library.asset_dir(asset_id).resolve()
     f = (base / path).resolve()
-    if not f.is_relative_to(base) or not f.is_file():
+    # The upload staging area includes temporary microphone recordings, never published outputs.
+    if not f.is_relative_to(base) or f.is_relative_to(base / "inbox") or not f.is_file():
         raise ApiError(404, "not_found", f"no file {path!r}")
     return FileResponse(f, headers=INERT)
 

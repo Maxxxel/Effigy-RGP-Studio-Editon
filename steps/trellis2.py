@@ -364,6 +364,7 @@ def _run(op, in_dir, out_dir, params):
         resolution,
     )
 
+    t3 = time.time()
     progress(0.8, f"simplify to {p['faces']} faces, unwrap, bake {p['texture_size']}²")
     lv, lf, uv, normals, project, (hv, hf) = _simplify_unwrap(
         mesh.vertices, mesh.faces, int(p["faces"])
@@ -373,6 +374,7 @@ def _run(op, in_dir, out_dir, params):
     trimesh.Trimesh(hv.cpu().numpy(), hf.cpu().numpy(), process=False).export(
         out / "hi_trellis.ply"
     )
+    t4 = time.time()
     face_id, bary = rasterize_uv(uv, lf, int(p["texture_size"]))
     rgba, mr, _ = bake_volume(
         face_id, bary, lv, lf, mesh.coords, mesh.attrs, layout, resolution, project
@@ -391,6 +393,7 @@ def _run(op, in_dir, out_dir, params):
         transform=frame,
     )
 
+    t5 = time.time()
     outputs = {"mesh": "hi.glb", "ovoxel": "ovoxel.npz", "hi_trellis": "hi_trellis.ply"}
     progress(0.95, "preview")
     try:  # Cycles on the CPU; a generation is never thrown away for a thumbnail
@@ -412,6 +415,11 @@ def _run(op, in_dir, out_dir, params):
         "seconds": round(time.time() - t0, 1),
         "seconds_load": round(t1 - t0, 1),
         "seconds_sample": round(t2 - t1, 1),
+        # Host wall times, including the CPU transfers at stage boundaries.
+        "seconds_volume": round(t3 - t2, 2),
+        "seconds_mesh_uv": round(t4 - t3, 2),
+        "seconds_bake_save": round(t5 - t4, 2),
+        "seconds_preview": round(time.time() - t5, 2),
         "peak_vram_gb": round(peak, 2),
         "faces_hi": len(hf),
         "faces": len(lf),

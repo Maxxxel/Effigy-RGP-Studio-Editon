@@ -1,7 +1,7 @@
 """Export a version for an engine (IMPLEMENTATION.md M7, M13): files + CREDITS.txt + LICENSES.json.
 
 params: {"profile": unity|unreal|godot|web|print|obj|godot-2d|unreal-2d, "lods": true, "collision": true,
-         "allow_restricted": false}
+         "allow_restricted": false, "footsteps": stone|wood|grass (animated game exports)}
 
 A 2D version (a sprite sheet: pixelize, sprites; research 15 §5.8, M53) takes the 2D profiles:
 - godot-2d: a seamless tile (M54): <name>.png + <name>.tres (a TileSet holding it) + README.txt; else
@@ -358,8 +358,21 @@ def run(op, in_dir, out_dir, params):
     profile = params.get("profile", "unity")
     if profile not in PROFILES:
         raise StepError("bad_params", f"profile must be one of {PROFILES}")
+    footsteps = params.get("footsteps")
+    if footsteps is not None:
+        from steps import _footsteps
+
+        if profile not in BLENDER or footsteps not in _footsteps.SURFACES:
+            raise StepError("bad_params", "Footsteps need a game profile and stone, wood or grass.")
     if not in_dir:
         raise StepError("missing_input", "export needs a parent version")
+    sfx = params.get("sfx")
+    if sfx is not None:
+        from steps import _sound
+
+        if profile not in BLENDER:
+            raise StepError("bad_params", "Sound effects require a 3D game export.")
+        _sound.validate(sfx, Path(in_dir).parent, footsteps)
     meta = json.loads((Path(in_dir) / "meta.json").read_text(encoding="utf-8"))
     if meta.get("restricted") and not params.get("allow_restricted"):
         raise StepError(
@@ -395,11 +408,21 @@ def run(op, in_dir, out_dir, params):
         parts, note = (Path(in_dir) / "parts.json").is_file(), ""
         if profile in BLENDER:
             files = blender_profile(src, out, name, profile, params, parts)
+            if footsteps:
+                progress(0.85, "Detecting foot contacts and rendering sound")
+                audio, note = _footsteps.export(src, out, footsteps)
+                files.extend(audio)
+            if sfx is not None:
+                progress(0.91, "Generating a local sound effect and timing its playback")
+                audio, explanation = _sound.export(src, out, sfx, Path(in_dir).parent)
+                files.extend(audio)
+                note = (note + " " + explanation).strip()
         else:
             files, note = trimesh_profile(src, out, name, profile, parts, params)
 
     rows = yaml.safe_load((ROOT / "licenses.yaml").read_text(encoding="utf-8"))
-    text, used = credits(meta["licenses"], rows + pack_rows(Path(in_dir)))
+    extra = [_sound.MODEL] if sfx is not None else []
+    text, used = credits(meta["licenses"] + extra, rows + pack_rows(Path(in_dir)))
     if meta.get("restricted"):
         text += (
             "RESTRICTED: made with an experimental engine, third-party material or a clip pack whose licence"
@@ -417,6 +440,8 @@ def run(op, in_dir, out_dir, params):
                 bundle.write(out / filename, filename)
         files.append("textures.zip")
     result = {"outputs": {f: f"{profile}/{f}" for f in files}, "metrics": {"profile": profile}}
+    if extra:
+        result.update(licenses=extra, models=[{"id": _sound.MODEL, "revision": _sound.REVISION}])
     return result | ({"note": note} if note else {})
 
 

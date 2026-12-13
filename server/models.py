@@ -13,6 +13,7 @@ from pathlib import Path
 
 from server import jobs, settings
 from server.library import ApiError
+from tools import install_sfx
 from tools.download_models import FILES, MANIFEST, PINNED, key
 
 MANIFEST_ROWS: dict[str, dict[str, list]] = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -114,6 +115,8 @@ def listing() -> list[dict]:
         files, st = _files(e), state(e)
         info = {k: e[k] for k in ("name", "groups", "revision", "where")}
         installed = not st["bad"] if e["key"] in MANIFEST_ROWS else bool(files)
+        if installed and "sfx" in e["groups"]:
+            installed = install_sfx.ready()
         out.append(
             {
                 "id": i,

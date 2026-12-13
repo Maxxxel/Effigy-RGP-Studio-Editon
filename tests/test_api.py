@@ -304,7 +304,7 @@ def test_models_listing_and_remove(client, tmp_path, monkeypatch):
     )  # one file of many
     single, multi = m["TencentARC/Pixal3D", "faithful"], m["TencentARC/Pixal3D", "multiview"]
     assert (single["bytes"], multi["bytes"]) == (4, 6)  # one folder, split by the download filters
-    assert birefnet["groups"] == ["fast", "faithful"] and birefnet["bytes"] == 3  # HF cache
+    assert birefnet["groups"] == ["fast", "faithful", "krea"] and birefnet["bytes"] == 3  # HF cache
     assert not m["facebook/dinov3-vitl16-pretrain-lvd1689m", "fast"]["installed"]
     # a FILES row, named like its licences row
     assert m["valeoai/NAF", "faithful"]["where"] == "NAF/naf_release.pth"

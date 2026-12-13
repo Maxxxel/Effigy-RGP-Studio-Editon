@@ -8,7 +8,7 @@ folder (new, empty, or a library already), forgetting only takes it off the list
 import os
 from pathlib import Path
 
-from server import jobs, library, settings, thumbs
+from server import jobs, library, pipelines, settings, thumbs
 from server.library import ApiError
 
 DEFAULT = Path("library")
@@ -51,7 +51,9 @@ def folders() -> dict:
 
 
 def _busy() -> bool:
-    return any(j.status in ("queued", "running") for j in list(jobs.JOBS.values()))
+    return pipelines.active() or any(
+        j.status in ("queued", "running") for j in list(jobs.JOBS.values())
+    )
 
 
 def open_folder(path: str) -> dict:

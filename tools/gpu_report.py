@@ -36,6 +36,22 @@ FAST, FAITHFUL = (PRESETS["trellis2"][w] | {"seed": SEED} for w in ("fast", "fai
 # (name, step, params, the model groups it needs (any one), the probe whose version it runs on). In this order the
 # Fast worker stays resident through its probes, and each family's riskiest setting comes last.
 PROBES = [
+    (
+        "reference",
+        "brief",
+        {"prompt": "A small weathered oak barrel with iron hoops", "category": "prop"},
+        "krea",
+        None,
+    ),
+    ("krea", "concepts", {"generator": "krea", "n": 1, "seed": SEED}, "krea", "reference"),
+    (
+        "krea-ssd",
+        "concepts",
+        {"generator": "krea", "disk": True, "n": 1, "seed": SEED},
+        "krea",
+        "reference",
+    ),
+    ("zimage", "concepts", {"generator": "zimage", "n": 1, "seed": SEED}, "concepts", "reference"),
     ("prep", "prep", {}, "fast faithful", "upload"),
     ("draft", "trellis2", PRESETS["trellis2"]["draft"] | {"seed": SEED}, "fast", "prep"),
     ("fast", "trellis2", FAST, "fast", "prep"),
@@ -200,7 +216,18 @@ def probe(
             # M46a: where the model ran (canon's offload, Kimodo's text encoder), and a resident worker's load
             **{
                 k: m[k]
-                for k in ("offload", "encoder_device", "generate_seconds", "seconds_edit")
+                for k in (
+                    "offload",
+                    "encoder_device",
+                    "generate_seconds",
+                    "seconds_edit",
+                    "seconds_load",
+                    "seconds_sample",
+                    "seconds_volume",
+                    "seconds_mesh_uv",
+                    "seconds_bake_save",
+                    "seconds_preview",
+                )
                 if k in m
             },
         }
@@ -253,12 +280,22 @@ def report(api: str, out: Path | None, only: set[str] | None, keep: bool) -> tup
             have.add("vecshape")
         if optional["resolution"] >= 1024:
             have.add("direct3d")
+    if only and "reference" in only and "krea" not in have:
+        raise SystemExit("Install Krea 2 Turbo in Setup before running the image benchmark.")
     asset = call(api, "POST", "/api/assets", {"name": "gpu report"})["id"]
     try:
         up = call(api, "PUT", f"/api/assets/{asset}/upload/{IMAGE.name}", raw=IMAGE.read_bytes())
         versions = {"upload": up["version"]}
         for spec in PROBES:
-            if only is None and spec[0] in {"draft", "vecshape", "direct3d"}:
+            if only is None and spec[0] in {
+                "draft",
+                "vecshape",
+                "direct3d",
+                "reference",
+                "krea",
+                "zimage",
+                "krea-ssd",
+            }:
                 continue  # additional RGP probes run only on request
             if only is None or spec[0] in only:
                 rep["probes"].append(probe(api, asset, versions, have, spec, rep["budget_gb"]))
