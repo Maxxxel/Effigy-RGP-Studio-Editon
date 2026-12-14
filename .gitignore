@@ -20,6 +20,7 @@ playwright-report/
 
 # portable zip (tools/package.py) and what its run.bat downloads into the app folder; run.bat's log
 /run.log
+/gpu-report-*.json
 /dist/
 /python/
 /cache/

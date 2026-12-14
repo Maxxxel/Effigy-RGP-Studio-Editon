@@ -30,6 +30,11 @@ needs_ml = pytest.mark.skipif(
     not jobs.venv_python(".venv-ml").is_file(), reason="no .venv-ml (the export step runs there)"
 )
 READ_ONLY = {
+    "studio_status",
+    "describe_pipeline",
+    "pipeline_status",
+    "list_pipelines",
+    "list_clips",
     "list_assets",
     "get_asset",
     "get_version",
@@ -43,6 +48,10 @@ READ_ONLY = {
     "texture_map",
 }
 ALL = READ_ONLY | {
+    "run_pipeline",
+    "cancel_pipeline",
+    "sound_reference",
+    "copy_export",
     "create_asset",
     "update_asset",
     "move_folder",
@@ -96,7 +105,10 @@ def test_tools_annotations_and_instructions():
         a = tool.annotations
         assert a.read_only_hint is (name in READ_ONLY), name
         # only cancelling throws work away; everything else adds versions (the library is append-only)
-        assert a.destructive_hint is (name == "cancel_job") and a.open_world_hint is False, name
+        assert (
+            a.destructive_hint is (name in ("cancel_job", "cancel_pipeline"))
+            and a.open_world_hint is False
+        ), name
         assert tool.description.startswith("Use this") and len(tool.description) < 2048, name
     assert tools["run_step"].input_schema["required"] == ["asset_id", "parent", "step"]
     assert [str(r.uri) for r in resources] == ["effigy://guide"]

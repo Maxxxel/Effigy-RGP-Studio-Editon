@@ -226,7 +226,13 @@ def test_the_token_goes_to_huggingface_only(tmp_path, monkeypatch):
             assert store.read_text() == GOOD  # in Hugging Face's own store
             st = c.get("/api/hf").json()
             assert st["user"] == "tester" and GOOD not in json.dumps(st)
-            assert list(st["access"].values()) == [True, False]  # DINOv3 accepted, Llama not yet
+            assert st["access"] == {
+                "facebook/dinov3-vitl16-pretrain-lvd1689m": True,
+                "facebook/dinov3-vith16plus-pretrain-lvd1689m": True,
+                "krea/Krea-2-Turbo": True,
+                "meta-llama/Meta-Llama-3-8B-Instruct": False,
+                "stabilityai/stable-audio-3-small-sfx": True,
+            }
             assert c.post("/api/hf/logout").json() == {"ok": True} and not store.exists()
     finally:
         jobs.unsubscribe(events)

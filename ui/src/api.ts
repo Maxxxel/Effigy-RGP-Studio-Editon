@@ -12,6 +12,7 @@ export type Meta = {
   metrics: Record<string, unknown>;
   provenance: string;
   restricted: boolean;
+  note?: string;
   starred?: boolean;
   label?: string;
   licenses?: string[]; // licenses.yaml row names (M42)
@@ -59,7 +60,8 @@ export type Model = {
   bytes: number;
   missing_bytes: number;
 };
-export type Check = { id: string; level: "ok" | "warn" | "bad"; label: string; detail: string; budget_gb?: number; too_big?: TooBig[] };
+export type GeometryStatus = { vecshape: boolean; resolution: number; version: string; normals: boolean };
+export type Check = { id: string; recommended?: string; level: "ok" | "warn" | "bad"; label: string; detail: string; budget_gb?: number; too_big?: TooBig[] };
 // M45: a variant this card can never run; M46b: the 3D model by its preset, `reason` when the card cannot run it at
 // all; M46c: `group`, the download that variant needs
 export type TooBig = { step: string; param: string | null; value: string | null; need_gb: number | null; reason?: string; group?: string };
@@ -166,6 +168,8 @@ export const api = {
   agentSetup: () => call<AgentSetup>("GET", "/api/agent/setup"),
   agentTest: () => call<{ ok: boolean; tools?: string[]; error?: string }>("POST", "/api/agent/test"),
   upload: (id: string, file: File) => call<Meta>("PUT", `/api/assets/${id}/upload/${encodeURIComponent(file.name)}`, file),
+  soundReference: (id: string, wav: Blob) => call<{ id: string }>("PUT", `/api/assets/${id}/sound-reference`, wav),
+  discardSound: (id: string, ref: string) => call("DELETE", `/api/assets/${id}/sound-reference/${ref}`),
   steps: () => call<Presets>("GET", "/api/steps"),
   run: (id: string, step: string, parent: string | null, params: object) =>
     call<{ job_id: string }>("POST", `/api/assets/${id}/steps/${step}`, { parent, params }),
@@ -178,8 +182,10 @@ export const api = {
   blenderSetup: () => call<BlenderSetup>("GET", "/api/setup/blender"),
   setBlenderSetup: (start: boolean, exe: string) => call<BlenderSetup>("POST", "/api/setup/blender", { start, exe }),
   models: () => call<Model[]>("GET", "/api/models"),
-  installModels: (group: string, repair = false) => call<{ job_id: string }>("POST", "/api/models/install", { group, repair }),
+  installModels: (group: string, repair = false, acceptKrea = false) =>
+    call<{ job_id: string }>("POST", "/api/models/install", { group, repair, ...(["krea", "krea-w4a4"].includes(group) && { accept_krea_license: acceptKrea }) }),
   environments: () => call<Env[]>("GET", "/api/environments"),
+  geometry: () => call<GeometryStatus>("GET", "/api/setup/geometry"),
   machine: () => call<Check[]>("GET", "/api/setup/machine"),
   folder: () => call<Folder>("GET", "/api/setup/folder"),
   libraries: () => call<Libraries>("GET", "/api/libraries"),

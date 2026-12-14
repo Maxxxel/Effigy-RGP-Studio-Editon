@@ -5,6 +5,37 @@ description: Make game-ready 3D, 2D and texture/material assets with Effigy - ge
 
 # Effigy for agents
 
+## Complete RGP workflows
+
+Use `studio_status` for local resources and model groups, `describe_pipeline` for recipes and
+`list_clips` for available motions. Confirm required models are installed. A dry run checks the plan only.
+
+1. Call `run_pipeline` with a new `name` or an existing `asset_id` and optional `parent` version.
+   Use `game-prop` for an object, `game-character` for a humanoid, or `animated-export` for a rigged model.
+   Use `dry_run=true` to preview the steps. See `mcp/examples/scout-plan.json`. Use `dry_run=false` to execute.
+   For custom workflows send `steps` instead of a recipe. Use `describe_steps` to find operations and parameters.
+2. Save `pipeline_id` and check `pipeline_status` with `wait_s=30` until done, failed or cancelled.
+   On disconnect, call `list_pipelines` before retrying. Each new name creates another asset.
+   The backend must stay open. Cancel a whole chain with `cancel_pipeline`.
+3. Read the check step's version with `get_version`. Inspect the checklist and rig quality, and report
+   warnings or failures even if the export completed. Use `copy_export` with the export version and an
+   existing absolute `to_folder` when the user wants a copy. Report skipped items.
+
+For an audio reference use `sound_reference` with an existing asset and the user's chosen local PCM WAV
+(up to 10 s). Pass its single-use `id` as `options.sfx.reference` on that asset, together with a sound prompt.
+See `docs/howto/codex.md` for examples. Standard pipelines use Blender in the background without a separate
+Blender MCP server. The interactive Blender handoff is optional.
+
+Direct3D 1.1 is opt-in through recipe options `refine="preview"|"balanced"|"detail"`.
+`conditioning="normal"` runs Marigold on the original prep as a sibling branch. Its version is a
+reference for Direct3D while TRELLIS still uses the original colour image. Check `studio_status.geometry`
+for the installed Direct3D resolution and normal predictor before launching. The high-resolution result
+feeds the normal-map bake after simplification. Default workflows keep refinement off.
+Krea defaults to Q6. `backend="w4a4"` selects the optional Nunchaku runtime after Setup installation.
+Use it only when requested, installed and within the available memory budget. `disk` applies to Q6.
+For performance comparisons use the same reference, seed, resolution and stages. Report measured
+timings separately from estimates and results on other GPUs.
+
 ## Textures and materials
 
 Textures are their own assets (`kind="texture"`), and can also be edited on a model after rigging/animation.

@@ -493,6 +493,20 @@ th {
 .modes button {
   min-height: 48px;
 }
+@media (min-width: 760px) {
+  .form > .modes[aria-label="Make"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.reference-actions {
+  align-items: end;
+}
+.reference-actions > :is(label, button, .button) {
+  flex: 1 1 200px;
+}
+.reference-actions > a:not(.button) {
+  padding: 10px 0;
+}
 .library-categories {
   display: flex;
   align-items: center;
@@ -990,6 +1004,7 @@ ol.steps {
   max-width: 100%;
 }
 .panel select[multiple],
+.panel audio,
 .panel video {
   width: 100%;
 }
@@ -1527,6 +1542,15 @@ ul.cards {
     grid-template-columns: min(360px, 36%) minmax(0, 1fr) 304px;
   }
 }
+@media (min-width: 900px) and (max-width: 1080px) {
+  .ws-title {
+    padding: 0 8px;
+    gap: 8px;
+  }
+  .stages button {
+    padding: 0 5px;
+  }
+}
 @media (max-width: 899px) {
   #root {
     height: auto;
@@ -1765,6 +1789,13 @@ button.danger:hover {
 .cards.caps .card .status {
   margin-top: auto;
   padding-top: 6px;
+}
+#cap-krea .check {
+  align-items: start;
+  font-size: 14px;
+}
+#cap-krea .check input {
+  flex-shrink: 0;
 }
 .setup details ol {
   margin: 6px 0;

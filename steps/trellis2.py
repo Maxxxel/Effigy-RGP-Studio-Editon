@@ -115,10 +115,18 @@ def _load(weights: str):
         MODELS / "TRELLIS-image-large" / "ckpts" / "ss_dec_conv3d_16l8_fp16"
     )
     args["image_cond_model"]["args"]["model_name"] = str(MODELS / "dinov3-vitl16")
-    # only pipeline_type "512" (the OOM fallback) uses it: ~2.6 GB less RAM; loaded on demand in run()
-    args["models"].pop(TEX_512, None)
-    (root / "effigy_pipeline.json").write_text(json.dumps(cfg, indent=2))
-    pipe = Trellis2ImageTo3DPipeline.from_pretrained(str(root), "effigy_pipeline.json")
+    # Filter before from_pretrained: a 512 run never uses either 1024 checkpoint (~5.17 GB on disk).
+    # Cascades still need the 512 shape model for their first pass.
+    config = "effigy_pipeline.json"
+    if weights == "fast_512":
+        config = "effigy_pipeline_512.json"
+        args["default_pipeline_type"] = "512"
+        args["models"].pop("shape_slat_flow_model_1024", None)
+        args["models"].pop("tex_slat_flow_model_1024", None)
+    else:
+        args["models"].pop("tex_slat_flow_model_512", None)
+    (root / config).write_text(json.dumps(cfg, indent=2))
+    pipe = Trellis2ImageTo3DPipeline.from_pretrained(str(root), config)
     pipe.cuda()  # low_vram (default): each model moves to the GPU only for its stage
     return pipe
 
@@ -168,9 +176,6 @@ def _load_texturing():
     pipe = Trellis2TexturingPipeline.from_pretrained(str(root), "effigy_texturing_pipeline.json")
     pipe.cuda()  # low_vram: each model moves to the GPU only for its stage
     return pipe
-
-
-TEX_512 = "tex_slat_flow_model_512"
 
 
 def pipeline(weights: str):
@@ -314,13 +319,10 @@ def _run(op, in_dir, out_dir, params):
     mv = p["weights"] == "faithful" and bool(p["multiview"]) and cams.is_file()
     image, bg = _framed(Path(in_dir), p["background"], p["weights"])
     progress(0.02, f"loading TRELLIS.2 ({p['weights']}{', multi-view' if mv else ''})")
-    pipe = pipeline("faithful_mv" if mv else p["weights"])
-    if p["weights"] == "fast" and p["pipeline_type"] == "512" and TEX_512 not in pipe.models:
-        from trellis2 import models
-
-        pipe.models[TEX_512] = models.from_pretrained(
-            str(_local("TRELLIS.2-4B", "fast") / "ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16")
-        ).eval()
+    key = "faithful_mv" if mv else p["weights"]
+    if key == "fast" and p["pipeline_type"] == "512":
+        key = "fast_512"
+    pipe = pipeline(key)
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
     t1 = time.time()
@@ -362,6 +364,7 @@ def _run(op, in_dir, out_dir, params):
         resolution,
     )
 
+    t3 = time.time()
     progress(0.8, f"simplify to {p['faces']} faces, unwrap, bake {p['texture_size']}²")
     lv, lf, uv, normals, project, (hv, hf) = _simplify_unwrap(
         mesh.vertices, mesh.faces, int(p["faces"])
@@ -371,6 +374,7 @@ def _run(op, in_dir, out_dir, params):
     trimesh.Trimesh(hv.cpu().numpy(), hf.cpu().numpy(), process=False).export(
         out / "hi_trellis.ply"
     )
+    t4 = time.time()
     face_id, bary = rasterize_uv(uv, lf, int(p["texture_size"]))
     rgba, mr, _ = bake_volume(
         face_id, bary, lv, lf, mesh.coords, mesh.attrs, layout, resolution, project
@@ -389,6 +393,7 @@ def _run(op, in_dir, out_dir, params):
         transform=frame,
     )
 
+    t5 = time.time()
     outputs = {"mesh": "hi.glb", "ovoxel": "ovoxel.npz", "hi_trellis": "hi_trellis.ply"}
     progress(0.95, "preview")
     try:  # Cycles on the CPU; a generation is never thrown away for a thumbnail
@@ -410,6 +415,11 @@ def _run(op, in_dir, out_dir, params):
         "seconds": round(time.time() - t0, 1),
         "seconds_load": round(t1 - t0, 1),
         "seconds_sample": round(t2 - t1, 1),
+        # Host wall times, including the CPU transfers at stage boundaries.
+        "seconds_volume": round(t3 - t2, 2),
+        "seconds_mesh_uv": round(t4 - t3, 2),
+        "seconds_bake_save": round(t5 - t4, 2),
+        "seconds_preview": round(time.time() - t5, 2),
         "peak_vram_gb": round(peak, 2),
         "faces_hi": len(hf),
         "faces": len(lf),

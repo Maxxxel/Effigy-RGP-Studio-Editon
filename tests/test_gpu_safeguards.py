@@ -189,6 +189,7 @@ LAYOUTS = [
         "bad",
         {
             "fast",
+            "draft",
             "faithful",
             "concepts",
             "canon",

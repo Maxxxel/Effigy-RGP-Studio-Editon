@@ -194,7 +194,12 @@ async function fakeCard(page: Page, budget: number, big: [string, number][], rea
 async function mockAsset(page: Page, id: string, versions: any[], extra: Record<string, unknown> = {}) {
   const posted: [string, any][] = [];
   const outputs: Record<string, Record<string, string>> = {
+    brief: { brief: "brief.yaml" },
+    concepts: { cand_0: "cand_0.png", cand_1: "cand_1.png", cand_2: "cand_2.png", cand_3: "cand_3.png", scores: "scores.json" },
     prep: { image: "image.png", image_rgb: "image_rgb.png", crop: "crop.json" },
+    vecshape: { mesh: "mesh.glb" },
+    direct3d: { mesh: "mesh.glb" },
+    normal: { image: "image.png" },
     trellis2: { mesh: "hi.glb", ovoxel: "ovoxel.npz", preview: "preview.png" },
     clean: { mesh: "mesh.glb", report: "report.json" },
     remesh: { mesh: "mesh.glb", report: "report.json" },
@@ -222,10 +227,11 @@ async function mockAsset(page: Page, id: string, versions: any[], extra: Record<
     step,
     parent,
     params,
-    outputs: out,
+    outputs: step === "export" && params.sfx ? { ...out, "sound.wav": "godot/sound.wav", "sound.json": "godot/sound.json" } : out,
     created: "2026-10-04T10:00:00Z",
     // as the steps report them: an export's profile, a pixel edit's frames (0: a blank sheet, M57)
     metrics: step === "export" ? { profile: params.profile } : step === "pixelize" && params.op === "edit" ? { edited_frames: Object.keys(params.frames ?? {}).length } : {},
+    note: step === "export" && params.footsteps ? "No foot contacts detected for Idle." : "",
     provenance: "step",
     restricted: false,
   });
@@ -761,6 +767,132 @@ test("Image flow: cut-out → Faithful → prepare → check → export, without
   expect(posted[5][1]).toEqual({ max_triangles: 10000 });
   expect(posted[6][1]).toEqual({ profile: "unreal", lods: true, collision: false });
   expect(errors).toEqual([]);
+});
+
+test("Krea: setup needs explicit agreement before a download, with Z-Image still usable", async ({ page }) => {
+  const row = { revision: "r", where: "hub", partial: false, bytes: 1e9, missing_bytes: 0 };
+  await page.route("**/api/models", (r) => r.fulfill({ json: [
+    { ...row, id: 1, name: "Z-Image", groups: ["concepts"], installed: true },
+    { ...row, id: 2, name: "Krea", groups: ["krea"], installed: true },
+    { ...row, id: 3, name: "Encoder", groups: ["krea"], installed: false, bytes: 0, missing_bytes: 4e9 },
+  ] }));
+  await fakeCard(page, 14.6, []);
+  const installs: object[] = [];
+  await page.route("**/api/models/install", (r) => {
+    installs.push(r.request().postDataJSON());
+    return r.fulfill({ status: 202, json: { job_id: "krea-download" } });
+  });
+  await page.goto("/#/welcome");
+  await expect(page.getByRole("link", { name: "set up Krea 2 Turbo" })).toHaveAttribute("href", "#/setup?cap=krea");
+  await page.getByRole("navigation").getByRole("link", { name: "New asset" }).click();
+  const description = page.getByRole("textbox", { name: "Description" });
+  await description.fill("a grey fox");
+  await expect(page.getByRole("combobox", { name: "Reference generator" })).toHaveValue("concepts");
+  await expect(page.getByRole("button", { name: "Generate 4 concepts" })).toBeEnabled();
+  await expect(page.getByRole("checkbox", { name: /Stream Krea/ })).toHaveCount(0);
+  await page.getByRole("link", { name: "Set up Krea 2 Turbo" }).click();
+  const card = page.locator("#cap-krea");
+  await expect(card).toHaveClass(/target/);
+  await expect(card.getByRole("link", { name: "Krea 2 Community License" })).toHaveAttribute("href", "https://www.krea.ai/krea-2-licensing");
+  const install = card.getByRole("button", { name: "Install", exact: true });
+  await expect(install).toBeDisabled();
+  await card.getByRole("checkbox", { name: /I accept the Krea/ }).check();
+  expect(installs).toEqual([]);
+  await install.click();
+  await expect.poll(() => installs).toEqual([{ group: "krea", repair: false, accept_krea_license: true }]);
+  await page.getByRole("navigation").getByRole("link", { name: "New asset" }).click();
+  await expect(description).toHaveValue("a grey fox");
+});
+
+test("Krea: default for 3D references without Z-Image, switchable for more pictures and an edited brief", async ({ page }) => {
+  let zImage = false;
+  await page.route("**/api/models", (r) => r.fulfill({ json: [
+    { name: "Krea", groups: ["krea"], installed: true },
+    { name: "Z-Image", groups: ["concepts"], installed: zImage },
+  ] }));
+  const posted = await mockAsset(page, "mock_krea", []);
+  await page.route("**/api/assets", (r) => r.request().method() === "POST" ? r.fulfill({ json: { id: "mock_krea" } }) : r.fallback());
+  await page.goto("/#/new");
+  const generator = page.getByRole("combobox", { name: "Reference generator" });
+  const disk = page.getByRole("checkbox", { name: /Stream Krea weights from SSD/ });
+  await expect(generator).toHaveValue("krea");
+  await expect(disk).not.toBeChecked();
+  await page.getByLabel("Description", { exact: true }).fill("a brass lantern");
+  await page.getByRole("button", { name: "Generate 4 concepts" }).click();
+  await expect(page).toHaveURL(/020_concepts/);
+  expect(posted).toEqual([["brief", { prompt: "a brass lantern", category: "prop" }], ["concepts", { generator: "krea" }]]);
+  const more = page.getByRole("combobox", { name: "Generate more with" });
+  await expect(more).toHaveValue("krea");
+  await more.selectOption("concepts");
+  await expect(page.getByRole("link", { name: "Set up concept images" })).toBeVisible();
+  zImage = true;
+  await page.reload();
+  await disk.check();
+  await more.selectOption("concepts");
+  await expect(disk).toHaveCount(0);
+  await page.getByRole("button", { name: "Generate 4 more" }).click();
+  await expect(page).toHaveURL(/030_concepts/);
+  expect(posted[2]).toEqual(["concepts", {}]);
+  await expect(more).toHaveValue("concepts");
+  await tool(page, "Describe");
+  await generator.selectOption("krea");
+  await page.locator(".panel").getByRole("checkbox", { name: /Stream Krea/ }).check();
+  await page.locator(".panel").getByLabel("Description").fill("a golden lantern");
+  await page.getByRole("button", { name: "Generate 4 concepts from this" }).click();
+  await expect(page).toHaveURL(/050_concepts/);
+  expect(posted.slice(-2)).toEqual([["brief", { prompt: "a golden lantern", category: "prop" }], ["concepts", { generator: "krea", disk: true }]]);
+  await page.goto("/#/asset/mock_krea?version=010_brief");
+  await expect(generator).toHaveValue("krea");
+});
+
+test("Krea: W4A4 is explicit, disables SSD streaming and stays selected for more concepts", async ({ page }) => {
+  await page.route("**/api/models", (r) => r.fulfill({ json: [
+    { name: "Q6", groups: ["krea"], installed: true },
+    { name: "W4A4", groups: ["krea-w4a4"], installed: true },
+    { name: "Z-Image", groups: ["concepts"], installed: false },
+  ] }));
+  const posted = await mockAsset(page, "mock_w4a4", []);
+  await page.route("**/api/assets", (r) => r.request().method() === "POST" ? r.fulfill({ json: { id: "mock_w4a4" } }) : r.fallback());
+  await page.goto("/#/new");
+  const generator = page.getByRole("combobox", { name: "Reference generator" });
+  const disk = page.getByRole("checkbox", { name: /Stream Krea weights from SSD/ });
+  await expect(generator).toHaveValue("krea");
+  await disk.check();
+  await generator.selectOption("krea-w4a4");
+  await expect(disk).toHaveCount(0);
+  await page.getByLabel("Description", { exact: true }).fill("a polished acorn");
+  await page.getByRole("button", { name: "Generate 4 concepts" }).click();
+  await expect(page).toHaveURL(/020_concepts/);
+  expect(posted[1]).toEqual(["concepts", { generator: "krea", backend: "w4a4" }]);
+  const more = page.getByRole("combobox", { name: "Generate more with" });
+  await expect(more).toHaveValue("krea-w4a4");
+  await expect(disk).toHaveCount(0);
+  await more.selectOption("krea");
+  await disk.check();
+  await page.getByRole("button", { name: "Generate 4 more" }).click();
+  await expect(page).toHaveURL(/030_concepts/);
+  expect(posted[2]).toEqual(["concepts", { generator: "krea", disk: true }]);
+});
+
+test("Krea: W4A4 setup uses the same explicit licence agreement", async ({ page }) => {
+  await page.route("**/api/models", (r) => r.fulfill({ json: [
+    { id: 1, name: "W4A4", groups: ["krea-w4a4"], installed: false, revision: "r", where: "local", partial: false, bytes: 17e9, missing_bytes: 17e9 },
+  ] }));
+  await fakeCard(page, 14.6, []);
+  const installs: object[] = [];
+  await page.route("**/api/models/install", (r) => {
+    installs.push(r.request().postDataJSON());
+    return r.fulfill({ status: 202, json: { job_id: "w4a4-download" } });
+  });
+  await page.goto("/#/setup?cap=krea-w4a4");
+  const card = page.locator("#cap-krea-w4a4");
+  await expect(card).toHaveClass(/target/);
+  const install = card.getByRole("button", { name: "Install", exact: true });
+  await expect(install).toBeDisabled();
+  await card.getByRole("checkbox", { name: /I accept the Krea/ }).check();
+  expect(installs).toEqual([]);
+  await install.click();
+  await expect.poll(() => installs).toEqual([{ group: "krea-w4a4", repair: false, accept_krea_license: true }]);
 });
 
 test("Concepts: ranked display, selecting doesn't run, prep gets the original key; partial prep continues", async ({ page }) => {
@@ -2375,6 +2507,154 @@ const hitsItself = (el: Element) => {
   return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
 };
 
+test("Sound: gated model, no automatic install, and repair available with complete weights", async ({ page }) => {
+  const name = "stabilityai/stable-audio-3-small-sfx";
+  await page.route("**/api/environments", (r) => r.fulfill({ json: [{ name: ".venv-ml", state: "ok", groups: ["sfx"] }] }));
+  let installed = false;
+  await page.route("**/api/models", (r) => r.fulfill({ json: [{ groups: ["sfx"], name, installed, bytes: 1e9, missing_bytes: installed ? 0 : 1e9 }] }));
+  await page.route("**/api/hf", (r) => r.fulfill({ json: { token: false, user: null, access: {}, gated: { [name]: ["sfx"] } } }));
+  const requests: object[] = [];
+  await page.route("**/api/models/install", (r) => {
+    requests.push(r.request().postDataJSON());
+    return r.fulfill({ status: 202, json: { job_id: "sound-install" } });
+  });
+  await page.goto("/#/setup?cap=sfx");
+  const card = page.locator("#cap-sfx");
+  await expect(card).toContainText("Needs a Hugging Face login first");
+  await expect(card.getByRole("link", { name: "Stability AI licence" })).toHaveAttribute("href", "https://stability.ai/license");
+  await card.getByText("Before you install").click();
+  await expect(card.getByLabel("Hugging Face token")).toBeVisible();
+  expect(requests).toEqual([]);
+  installed = true;
+  await page.reload();
+  await card.getByRole("button", { name: "Repair or reinstall audio" }).click();
+  await expect.poll(() => requests).toEqual([{ group: "sfx", repair: true }]);
+});
+
+test("Sound: static prop exports a prompt alone, and a microphone reference stays local until export", async ({ page }) => {
+  await page.route("**/api/models", (r) => r.fulfill({ json: [{ groups: ["sfx"], installed: true }] }));
+  const posted = await mockAsset(page, "mock_sound", [
+    { version: "010_upload", step: "upload", parent: null, outputs: { mesh: "mesh.glb" } },
+  ]);
+  await page.goto("/#/asset/mock_sound?version=010_upload");
+  await tool(page, "Export");
+  const enable = page.getByRole("checkbox", { name: "Generate a sound effect" });
+  const submit = page.getByRole("button", { name: "Export for Godot" });
+  await enable.check();
+  await expect(submit).toBeDisabled();
+  await page.getByLabel("Sound prompt").fill("hinges creaking");
+  await expect(page.getByLabel("Sound timing")).toHaveCount(0);
+  await submit.click();
+  await expect(page.locator('audio[src$="/sound.wav"]')).toBeVisible();
+  expect(posted[0][1].sfx).toEqual({ prompt: "hinges creaking", seconds: 2, seed: 0, sync: "once", at: 0 });
+  await page.getByText("Export for another destination").click();
+  await enable.check();
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const ctx = new AudioContext();
+      const mic = ctx.createMediaStreamDestination();
+      const oscillator = ctx.createOscillator();
+      oscillator.connect(mic);
+      oscillator.start();
+      (window as any).track = mic.stream.getAudioTracks()[0];
+      return mic.stream;
+    };
+  });
+  await page.getByRole("button", { name: "Record microphone" }).click();
+  await page.waitForFunction(() => (window as any).track?.readyState === "live");
+  await page.waitForTimeout(350); // enough frames for the browser's own MediaRecorder to encode a short sound
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expect(page.getByLabel("Reference preview")).toBeVisible();
+  expect(await page.evaluate(() => (window as any).track.readyState)).toBe("ended");
+  await page.getByRole("button", { name: "Remove reference" }).click();
+  await page.getByRole("button", { name: "Record microphone" }).click();
+  await expect(page.getByRole("button", { name: "Stop recording" })).toBeVisible();
+  await enable.uncheck();
+  await page.waitForFunction(() => (window as any).track?.readyState === "ended");
+});
+
+test("Sound: downmix and resample an audio file on-device, sync to feet or a single time", async ({ page }) => {
+  await page.route("**/api/models", (r) => r.fulfill({ json: [{ groups: ["sfx"], installed: true }] }));
+  const posted = await animMock(page, "mock_audio");
+  const reference = "c".repeat(32);
+  const audio: Buffer[] = [];
+  await page.route("**/api/assets/mock_audio/sound-reference", (r) => {
+    expect(r.request().method()).toBe("PUT");
+    audio.push(r.request().postDataBuffer()!);
+    return r.fulfill({ json: { id: reference } });
+  });
+  await page.goto("/#/asset/mock_audio?version=030_anim");
+  await tool(page, "Export");
+  const enable = page.getByRole("checkbox", { name: "Generate a sound effect" });
+  const submit = page.getByRole("button", { name: "Export for Godot" });
+  const steps = page.getByLabel("Footstep sounds");
+  await steps.selectOption("wood");
+  await enable.check();
+  await page.getByLabel("Sound prompt").fill("boots on ice");
+  await page.getByLabel("Sound timing").selectOption("feet");
+  await expect(steps).toHaveCount(0);
+  await page.getByLabel("Duration (s)").fill("0.6");
+  await page.getByLabel("Sound seed").fill("42");
+  // 11s of stereo 8 kHz PCM with constant amplitude on just the left channel.
+  const wav = Buffer.alloc(44 + 11 * 8000 * 4);
+  wav.write("RIFF"); wav.writeUInt32LE(wav.length - 8, 4); wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22);
+  wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(4, 32); wav.writeUInt16LE(16, 34);
+  wav.write("data", 36); wav.writeUInt32LE(wav.length - 44, 40);
+  for (let i = 44; i < wav.length; i += 4) wav.writeInt16LE(12000, i);
+  await page.getByLabel("Reference audio").setInputFiles({ name: "boot.wav", mimeType: "audio/wav", buffer: wav });
+  await expect(page.getByLabel("Reference preview")).toBeVisible();
+  expect(audio).toHaveLength(0);
+  await page.getByRole("slider", { name: /Reference strength/ }).press("ArrowRight");
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Exported for Godot" })).toBeVisible();
+  expect(audio).toHaveLength(1);
+  expect(audio[0].length).toBe(44 + 10 * 44100 * 2);
+  expect(audio[0].readUInt16LE(22)).toBe(1);
+  expect(audio[0].readUInt32LE(24)).toBe(44100);
+  expect(audio[0].readUInt16LE(34)).toBe(16);
+  expect(audio[0].readInt16LE(5000)).toBeCloseTo(6000, -2);
+  expect(posted[0][1]).not.toHaveProperty("footsteps");
+  expect(posted[0][1].sfx).toEqual({ prompt: "boots on ice", seconds: 0.6, seed: 42, sync: "feet", reference, strength: 0.55 });
+  await page.getByText("Export for another destination").click();
+  await enable.check();
+  await page.getByLabel("Sound prompt").fill("icy wind");
+  await page.getByLabel("Start in each clip").fill("0.25");
+  await submit.click();
+  await expect.poll(() => posted.length).toBe(2);
+  expect(posted[1][1].sfx).toEqual({ prompt: "icy wind", seconds: 2, seed: 0, sync: "once", at: 0.25 });
+});
+
+test("Footsteps: animated exports opt in by surface, unsupported profiles omit the field and notes survive", async ({ page }) => {
+  const posted = await animMock(page, "mock_footsteps");
+  const sounds = page.getByRole("combobox", { name: "Footstep sounds" });
+  await page.goto("/#/asset/mock_footsteps?version=020_rig_skin");
+  await tool(page, "Export");
+  await expect(sounds).toHaveCount(0);
+  await page.goto("/#/asset/mock_footsteps?version=030_anim");
+  await tool(page, "Export");
+  for (const [dest, profile, surface] of [
+    ["Godot", "godot", ""], ["Unity", "unity", "stone"], ["Unreal", "unreal", "wood"], ["Web / AR", "web", "grass"], ["Godot", "godot", "stone"], ["OBJ", "obj", ""],
+  ]) {
+    if (posted.length) await page.getByText("Export for another destination").click();
+    await expect(sounds).toHaveValue("");
+    if (profile === "obj") await sounds.selectOption("wood");
+    await page.getByRole("radio", { name: dest, exact: true }).check();
+    if (profile === "obj") await expect(sounds).toHaveCount(0);
+    if (surface) {
+      await sounds.selectOption(surface);
+      await expect(page.locator(".panel")).toContainText("WAV files and foot contact times in JSON");
+    }
+    await page.getByRole("button", { name: "Export for " + dest, exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Exported for " + dest, exact: true })).toBeVisible();
+    expect(posted.at(-1)![1].profile).toBe(profile);
+    if (surface) {
+      expect(posted.at(-1)![1].footsteps).toBe(surface);
+      await expect(page.locator(".panel")).toContainText("No foot contacts detected for Idle.");
+    } else expect(posted.at(-1)![1]).not.toHaveProperty("footsteps");
+  }
+});
+
 test("Unsaved edits are guarded: Close, a link and a version switch ask first; a clean editor closes at once (UX-01)", async ({ page }) => {
   await animMock(page, "mock_dirty");
   const dialogs: string[] = [];
@@ -3248,7 +3528,7 @@ test("Clip packs in Setup: a clearance lifts a restricted pack and says which ve
     });
   });
   await page.goto("/#/setup");
-  const card = page.locator(".card", { hasText: "Reference" });
+  const card = page.locator(".card").filter({ has: page.getByText("Reference", { exact: true }) });
   await expect(card).toContainText("Restricted: what you animate with it does not export");
   await expect(page.getByLabel("Clearance for Mesh2Motion")).toHaveCount(0); // the built-in pack has nothing to clear
   await page.getByLabel("Clearance for Reference", { exact: true }).selectOption("*"); // Other licence…
@@ -3669,7 +3949,7 @@ test("Generate: the best preset for the card by default, the user's pick kept, a
   // an RTX 20 card (7.5): every preset greyed out with the reason, Generate disabled
   await page.unroute("**/api/setup/machine");
   const why = "not supported: the 3D models need an RTX 30 series card or newer";
-  await fakeCard(page, 22.6, ["faithful-hd", "faithful-hq", "faithful", "fast"].map((n) => [n, 0]) as [string, number][], why);
+  await fakeCard(page, 22.6, ["faithful-hd", "faithful-hq", "faithful", "fast", "draft"].map((n) => [n, 0]) as [string, number][], why);
   await page.reload();
   await expect(panel.locator("p.note", { hasText: why })).toHaveText(why); // nothing else fits: no "Another generator"
   await expect(panel).not.toContainText("Recommended for this GPU");
@@ -3778,3 +4058,71 @@ test("A 2D picture can be redrawn with a mask kept as it is (M61)", async ({ pag
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0]).toEqual(["redraw", { op: "redraw", key: "image_0", factor: 1, prompt: "a painted mural", strength: 0.35, protect: "020_upload" }]);
 });
+
+test("RGP: Legion profile, optional VecShape to Direct3D, then texture on unwrapped geometry", async ({ page }) => {
+  const posted = await mockAsset(page, "mock_legion", [
+    { version: "010_upload", step: "upload", parent: null, outputs: { image: "image.png" } },
+    { version: "020_prep", step: "prep", parent: "010_upload", outputs: { image: "image.png", image_rgb: "image_rgb.png", cameras: "cameras.json" } },
+  ]);
+  await page.route("**/api/models", (r) => r.fulfill({ json: [] }));
+  await page.route("**/api/setup/machine", (r) => r.fulfill({ json: [{ id: "gpu", level: "ok", recommended: "fast", budget_gb: 14.6, too_big: [] }] }));
+  await page.route("**/api/setup/geometry", (r) => r.fulfill({ json: { vecshape: true, resolution: 1024, version: "1.1", normals: false } }));
+  await page.goto("/#/asset/mock_legion?version=020_prep");
+  await expect(page.locator("#generate")).toContainText("Fast — Recommended");
+  await page.getByRole("button", { name: "Draft · 512" }).click();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Draft · 512" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByText("VecShape INT8 · optional geometry").click();
+  await expect(page.getByRole("option", { name: "Predicted surface normals" })).toHaveJSProperty("disabled", true);
+  await page.getByLabel("Use all views").check();
+  await page.getByLabel("Geometry seed").fill("0");
+  await page.getByRole("button", { name: "Generate and refine" }).click();
+  await expect(page).toHaveURL(/040_direct3d/);
+  expect(posted).toEqual([["vecshape", { preset: "int8", seed: 0 }], ["direct3d", { preset: "balanced", multiview: true, seed: 0 }]]);
+  await page.getByLabel("Generate PBR textures").check();
+  await page.getByRole("button", { name: "Prepare model", exact: true }).click();
+  await expect(page).toHaveURL(/090_validate/);
+  expect(posted.map(([s]) => s)).toEqual(["vecshape","direct3d","clean","remesh","uv","trellis2","validate"]);
+  expect(posted[5][1]).toEqual({preset: "retexture", texture_size: 2048});
+});
+
+for (const generate of [true, false]) {
+  test(`RGP: normal reference stays separate from ${generate ? "VecShape generation" : "TRELLIS geometry"}`, async ({ page }) => {
+    const id = generate ? "normal_vec" : "normal_trellis";
+    const versions = [
+      { version: "010_prep", step: "prep", parent: null, outputs: { image: "image.png", cameras: "cameras.json" } },
+      ...(!generate ? [{ version: "020_trellis2", step: "trellis2", parent: "010_prep", outputs: { mesh: "hi.glb", ovoxel: "ovoxel.npz" } }] : []),
+    ];
+    const posted = await mockAsset(page, id, versions);
+    const parents: [string, string][] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().includes(`/api/assets/${id}/steps/`)) parents.push([r.url().split("/").at(-1)!, r.postDataJSON().parent]);
+    });
+    await page.route("**/api/models", (r) => r.fulfill({ json: [] }));
+    await page.route("**/api/setup/geometry", (r) => r.fulfill({ json: { vecshape: true, resolution: 1024, version: "1.1", normals: true } }));
+    await page.goto(`/#/asset/${id}?version=${generate ? "010_prep" : "020_trellis2"}`);
+    if (!generate) await tool(page, "Prepare model");
+    await page.getByText(generate ? "VecShape INT8 · optional geometry" : "Refine geometry with Direct3D V3 1.1").click();
+    await page.getByLabel("Use all views").check();
+    await page.getByLabel("Refinement reference").selectOption("normal");
+    await expect(page.getByLabel("Use all views")).toHaveCount(0);
+    await page.getByLabel("Geometry seed").fill("7");
+    await page.getByRole("button", { name: generate ? "Generate and refine" : "Refine geometry", exact: true }).click();
+    await expect(page).toHaveURL(/040_direct3d/);
+    expect(posted).toEqual([
+      ["normal", { seed: 7 }],
+      ...(generate ? [["vecshape", { preset: "int8", seed: 7 }]] : []),
+      ["direct3d", { preset: "balanced", seed: 7, multiview: false, reference: generate ? "020_normal" : "030_normal" }],
+    ]);
+    expect(parents).toEqual([
+      ["normal", "010_prep"],
+      ...(generate ? [["vecshape", "010_prep"]] : []),
+      ["direct3d", generate ? "030_vecshape" : "020_trellis2"],
+    ]);
+    if (!generate) {
+      await page.getByRole("button", { name: "Prepare model", exact: true }).click();
+      await expect(page).toHaveURL(/090_validate/);
+      expect(posted.at(-2)).toEqual(["bake", { texture_size: 2048, source: "auto", normal_map: true, hi_denoise: 2 }]);
+    }
+  });
+}

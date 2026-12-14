@@ -134,7 +134,10 @@ def test_validate_checks_the_layers(tmp_path):
 
 
 def test_the_layers_step_draws_what_the_nearer_bands_hide(tmp_path, monkeypatch):
-    pytest.importorskip("torch")
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        # This test's inpaint pipeline is a CPU stub. There is no device peak to reset.
+        monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", lambda: None)
     disp, valid = street()
     src = tmp_path / "020_depth"
     src.mkdir()

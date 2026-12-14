@@ -1,4 +1,10 @@
 {
+ "Comfy-Org/Wan-2.1@d6258323e18f krea -> Krea-2-Turbo-Q6_K/vae": {
+  "split_files/vae/wan_2.1_vae.safetensors": [
+   253815318,
+   "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"
+  ]
+ },
  "McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp-supervised@baa8ebf04a1c kimodo -> HF cache": {
   ".gitattributes": [
    1519,
@@ -95,6 +101,12 @@
   "vocab.json": [
    2776833,
    null
+  ]
+ },
+ "Qwen/Qwen3-VL-4B-Instruct-GGUF@1cd86afb9a95 krea -> Krea-2-Turbo-Q6_K/encoder": {
+  "Qwen3VL-4B-Instruct-Q4_K_M.gguf": [
+   2497281664,
+   "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a"
   ]
  },
  "Ruicheng/moge-2-vitl@39c4d5e957af faithful -> moge-2-vitl": {
@@ -379,7 +391,7 @@
    "4843f49e58afff88345806b94ca82e6cc9d8def6e7432e2853c677b154de0ed4"
   ]
  },
- "ZhengPeng7/BiRefNet@e2bf8e4460fc fast faithful -> HF cache": {
+ "ZhengPeng7/BiRefNet@e2bf8e4460fc fast faithful krea krea-w4a4 -> HF cache": {
   ".gitattributes": [
    1519,
    null
@@ -541,6 +553,24 @@
    null
   ]
  },
+ "felipesztutman/Krea-2-Turbo-W4A4-Nunchaku@200e3e95432d krea-w4a4 -> Krea-2-Turbo-W4A4/transformer": {
+  "LICENSE.pdf": [
+   137711,
+   "b82a2805162bde714a4eb27b9063c4fc3345d08a30be055134a6160e5430ba74"
+  ],
+  "NOTICE": [
+   384,
+   null
+  ],
+  "README.md": [
+   5832,
+   null
+  ],
+  "svdq-int4_r32-krea-2-turbo.safetensors": [
+   7974491808,
+   "dcfa7424606be62556375a6ebe79f2e51ca1e831225d2845106453422f883994"
+  ]
+ },
  "file:GEM-X/dinov3-6876159.zip": {
   "": [
    13486624,
@@ -575,6 +605,42 @@
   "": [
    95437256,
    "3b0f82928dc25c952e0a23af59dbc9c02854ccb4c4c1c988f70bbffd7c284636"
+  ]
+ },
+ "file:Krea-2-Turbo-Q6_K/cudart-sd-bin-win-cu12-x64.zip": {
+  "": [
+   563452046,
+   "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d"
+  ]
+ },
+ "file:Krea-2-Turbo-Q6_K/sd-master-8dfbec8-bin-win-cuda12-x64.zip": {
+  "": [
+   441768465,
+   "60d7f3be0ecf7d7c38c59cb97b091315e94ddb6ae464af77c76b367225c84b2e"
+  ]
+ },
+ "file:Krea-2-Turbo-W4A4/runtime/LICENSE": {
+  "": [
+   1072,
+   "42524ada69916048253bb50e7c3b09fbdea46ff190d27767a32496a5b4961ba9"
+  ]
+ },
+ "file:Krea-2-Turbo-W4A4/runtime/nunchaku-1.2.1+cu12.8torch2.8-cp312-cp312-win_amd64.whl": {
+  "": [
+   125467487,
+   "3c245ead6a6068b35364bd1b01ee64cf96bcb900da5c347bfdeb9d6360696d50"
+  ]
+ },
+ "file:Krea-2-Turbo-W4A4/runtime/nunchaku/models/attention_processors/krea2.py": {
+  "": [
+   5621,
+   "5bd9fa17b2419474c456afc5c2f8f010aefd2b6ca575704c9ee1b93a67e4ae90"
+  ]
+ },
+ "file:Krea-2-Turbo-W4A4/runtime/nunchaku/models/transformers/transformer_krea2.py": {
+  "": [
+   11165,
+   "3b01e025985e643686d8ac86aa9b27e560393688c01b7155f05c1027106feccb"
   ]
  },
  "file:MediaPipe/hand_landmarker.task": {
@@ -659,6 +725,48 @@
   "": [
    2025372,
    "814593d62522f5be8d6bd32df2a8fa3c7feb90a8e1a1ba43f4aaf0048555280d"
+  ]
+ },
+ "krea/Krea-2-Turbo@98e0fe118d17 krea-w4a4 -> Krea-2-Turbo-W4A4/base": {
+  "LICENSE.pdf": [
+   137711,
+   "b82a2805162bde714a4eb27b9063c4fc3345d08a30be055134a6160e5430ba74"
+  ],
+  "model_index.json": [
+   586,
+   null
+  ],
+  "scheduler/scheduler_config.json": [
+   486,
+   null
+  ],
+  "text_encoder/config.json": [
+   1559,
+   null
+  ],
+  "text_encoder/model.safetensors": [
+   8875715136,
+   "8434db05292f95e0041589a7c82abeb39385be59c85b54ae11caa7b45e9f4f13"
+  ],
+  "tokenizer/chat_template.jinja": [
+   5292,
+   null
+  ],
+  "tokenizer/tokenizer.json": [
+   11422650,
+   "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506"
+  ],
+  "tokenizer/tokenizer_config.json": [
+   664,
+   null
+  ],
+  "vae/config.json": [
+   791,
+   null
+  ],
+  "vae/diffusion_pytorch_model.safetensors": [
+   507591892,
+   "ab1b61103959913d6c7e628cf793dbb2ca4726a40a3b3ae206c52b8e75bf6f08"
   ]
  },
  "meta-llama/Meta-Llama-3-8B-Instruct@8afb486c1db2 kimodo -> HF cache": {
@@ -905,10 +1013,136 @@
    "25b9959eb2054ccb9dd1815e90add6da3818f550e8e60a081392095830ff0f7a"
   ]
  },
+ "prs-eth/marigold-normals-v1-1@09cfdd258cb2 normals -> marigold-normals-v1-1": {
+  "README.md": [
+   5510,
+   null
+  ],
+  "model_index.json": [
+   512,
+   null
+  ],
+  "scheduler/scheduler_config.json": [
+   533,
+   null
+  ],
+  "text_encoder/config.json": [
+   633,
+   null
+  ],
+  "text_encoder/model.fp16.safetensors": [
+   680820392,
+   "bc1827c465450322616f06dea41596eac7d493f4e95904dcb51f0fc745c4e13f"
+  ],
+  "tokenizer/merges.txt": [
+   524619,
+   null
+  ],
+  "tokenizer/special_tokens_map.json": [
+   460,
+   null
+  ],
+  "tokenizer/tokenizer_config.json": [
+   855,
+   null
+  ],
+  "tokenizer/vocab.json": [
+   1059962,
+   null
+  ],
+  "unet/config.json": [
+   1813,
+   null
+  ],
+  "unet/diffusion_pytorch_model.fp16.safetensors": [
+   1731927776,
+   "e90ff52ea6b56275a633cab0138ef8448fb5cffc9c1f283fb13520233b46d947"
+  ],
+  "vae/config.json": [
+   711,
+   null
+  ],
+  "vae/diffusion_pytorch_model.fp16.safetensors": [
+   167335342,
+   "3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a"
+  ]
+ },
+ "realrebelai/KREA-2_GGUFs@9721c3ec932c krea -> Krea-2-Turbo-Q6_K/transformer": {
+  "TURBO/Krea-2-Turbo-Q6_K.gguf": [
+   10521682016,
+   "d95c232c7835d5fc2b35b8f0ddef0606cc59e0162754ef7e4047327f64ca67a9"
+  ]
+ },
  "renderartist/Classic-Painting-Z-Image-Turbo-LoRA@e873cc474ce5 styles -> HF cache": {
   "Classic_Painting_Z_Image_Turbo_v1_renderartist_1750.safetensors": [
    170128288,
    "8beebb73725ec10ad21155d91c1d7667cb9a05544e8b2dfa0cbd72f5fa64a27b"
+  ]
+ },
+ "stabilityai/stable-audio-3-small-sfx@05ca3857881c sfx -> stable-audio-3-small-sfx": {
+  ".gitattributes": [
+   1716,
+   null
+  ],
+  "LICENSE.md": [
+   11852,
+   null
+  ],
+  "LICENSE_GEMMA.md": [
+   10541,
+   null
+  ],
+  "NOTICE": [
+   97,
+   null
+  ],
+  "README.md": [
+   5731,
+   null
+  ],
+  "model.safetensors": [
+   2270384940,
+   "ed9cf1b6172f1a8c2921a9560c21109ff3239524563ced9dce6dcdef41e2f515"
+  ],
+  "model_config.json": [
+   10454,
+   null
+  ],
+  "t5gemma-b-b-ul2/.gitattributes": [
+   1570,
+   null
+  ],
+  "t5gemma-b-b-ul2/README.md": [
+   18296,
+   null
+  ],
+  "t5gemma-b-b-ul2/config.json": [
+   2540,
+   null
+  ],
+  "t5gemma-b-b-ul2/generation_config.json": [
+   156,
+   null
+  ],
+  "t5gemma-b-b-ul2/model.safetensors": [
+   1183022944,
+   "9b05ea5a4f211d023832f706fb2c0e83e4fc721b6da35ab69ceb0b55eb7800d3"
+  ],
+  "t5gemma-b-b-ul2/special_tokens_map.json": [
+   636,
+   null
+  ],
+  "t5gemma-b-b-ul2/tokenizer.json": [
+   34362429,
+   "7794135caa3ea73918949c902a781cc61dab674a4b59c17d85931c77c1114cbd"
+  ],
+  "t5gemma-b-b-ul2/tokenizer.model": [
+   4241003,
+   "61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2"
+  ],
+  "t5gemma-b-b-ul2/tokenizer_config.json": [
+   46437,
+   null
   ]
  },
  "tarn59/pixel_art_style_lora_z_image_turbo@0a5092d16196 styles -> HF cache": {

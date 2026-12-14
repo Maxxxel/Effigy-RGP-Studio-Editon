@@ -79,6 +79,14 @@ def _ram_gb() -> float:
     return presets.ram_gb()[0]
 
 
+def legion(gpu=None) -> bool:
+    """Match the 16 GB mobile 3080 with 32 GB RAM, not desktop or 8 GB cards."""
+    gpu = gpu or _gpu()
+    return bool(
+        gpu and "rtx 3080 laptop" in gpu[0].lower() and 15 <= gpu[1] <= 17 and 28 <= _ram_gb() <= 34
+    )
+
+
 def _long_paths() -> bool | None:
     """Windows' LongPathsEnabled (PyTorch's folders are deep); None elsewhere."""
     if os.name != "nt":
@@ -174,6 +182,9 @@ def check() -> list[dict]:
                 f"{allows}. Too big for it, so the app refuses: {names}.{fast}",
             )
         out[-1] |= {"budget_gb": round(budget, 1), "too_big": big}
+        if legion(gpu) and not old:
+            out[-1]["recommended"] = "fast"
+            out[-1]["detail"] += " Legion 7 profile: Fast, 12 steps, 2K. Use Draft for previews."
         try:  # AMD: MIN_DRIVER is NVIDIA's numbering; any AMD driver HIP runs on is fine
             new = gpu_amd.active() or int(driver.split(".")[0]) >= MIN_DRIVER
         except ValueError:

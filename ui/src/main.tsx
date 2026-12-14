@@ -10,6 +10,7 @@ import { Actions2D, PictureForm, SpritesForm, animatable, tools2D } from "./pixe
 import { EditorCanvas, EditorPanel, usePixelEditor } from "./pixel/Editor";
 import { PixelView, is2D, isSheet } from "./pixel/View";
 import { DrawForm } from "./pixel/Panels";
+import { Geometry } from "./Geometry";
 import { Compare } from "./Compare";
 import { ANIM_TYPES, ImportInfo, ImportPage, OriginalFile } from "./Import";
 import { Transport, useTransportKeys } from "./anim/Transport";
@@ -411,10 +412,10 @@ function App() {
 
   // trellis2's generate presets, in server order (faithful first = the default); retexture runs from "Run a step"
   const presets = Object.fromEntries(Object.entries(steps.trellis2 ?? {}).filter(([, p]) => p.op === "generate"));
-  // a model group whose files the listing says are incomplete (false while unknown)
+  // Only prefer the optional Krea generator after every model file has been confirmed.
   const missing = (group: string) => {
     const rows = (models ?? []).filter((m) => m.groups.includes(group));
-    return rows.length > 0 && !rows.every((m) => m.installed);
+    return rows.length ? rows.some((m) => !m.installed) : ["krea", "krea-w4a4", "sfx", "normals"].includes(group);
   };
   const track = (job_id: string, step: string, asset?: string, input?: string | null, of?: string) =>
     setJobs((all) => ({
@@ -1349,6 +1350,53 @@ function Category(props: { value: string; onChange: (c: string) => void; name: s
   );
 }
 
+// Only for 3D reference pictures. 2D styles, tiles and texture editing still use Z-Image.
+function ConceptActions(props: {
+  missing: (group: string) => boolean;
+  busy: boolean;
+  ready?: boolean;
+  previous?: Meta;
+  more?: boolean;
+  onRun: (params: object) => void;
+}) {
+  const [picked, choose] = useState("");
+  const [disk, setDisk] = useState(false);
+  const keepZ = props.previous?.step === "concepts" && props.previous.params.generator !== "krea" && !props.missing("concepts");
+  const keepW4 = props.previous?.step === "concepts" && props.previous.params.generator === "krea" && props.previous.params.backend === "w4a4" && !props.missing("krea-w4a4");
+  const group = picked || (keepW4 ? "krea-w4a4" : keepZ || props.missing("krea") ? "concepts" : "krea");
+  const krea = group === "krea" || group === "krea-w4a4";
+  const w4a4 = group === "krea-w4a4";
+  return (
+    <>
+      <label>
+        {props.more ? "Generate more with" : "Reference generator"}
+        <select disabled={props.busy} value={group} onChange={(e) => choose(e.target.value)}>
+          <option value="krea">Krea 2 Turbo · Q6_K{props.missing("krea") && " · Set up"}</option>
+          <option value="krea-w4a4">Krea 2 Turbo · W4A4 · experimental{props.missing("krea-w4a4") && " · Set up"}</option>
+          <option value="concepts">Z-Image Turbo{props.missing("concepts") && " · Set up"}</option>
+        </select>
+      </label>
+      {props.missing(group) ? (
+        <a className="button primary" href={setupAt(group)}>
+          {w4a4 ? "Set up Krea W4A4" : krea ? "Set up Krea 2 Turbo" : "Set up concept images"}
+        </a>
+      ) : (
+        <button className={props.more ? undefined : "primary"} disabled={props.busy || props.ready === false} onClick={() => props.onRun(krea ? { generator: "krea", ...(w4a4 ? { backend: "w4a4" } : disk ? { disk: true } : {}) } : {})}>
+          {props.busy ? "Starting…" : props.more ? "Generate 4 more" : props.previous ? "Generate 4 concepts from this" : "Generate 4 concepts"}
+        </button>
+      )}
+      {!props.more && !krea && props.missing("krea") && <a href={setupAt("krea")}>Set up Krea 2 Turbo</a>}
+      {group === "krea" && !props.missing("krea") && (
+        <label className="check">
+          <input type="checkbox" checked={disk} disabled={props.busy} onChange={(e) => setDisk(e.target.checked)} />
+          <span>Stream Krea weights from SSD<br /><small className="muted">Uses less RAM, usually slower.</small></span>
+        </label>
+      )}
+      {w4a4 && <small className="muted">Optional Nunchaku backend. Compare quality and runtime on your GPU before using it for a batch.</small>}
+    </>
+  );
+}
+
 type Mode = "describe" | "image" | "draw"; // a model file: the Import page (M39); draw: a blank sheet (M57)
 
 // M17 turnaround sheets: the views left to right ("right" = the character's right side faces you)
@@ -1414,7 +1462,7 @@ function NewAsset(props: {
     choose(null);
     setFileKey((k) => k + 1);
   };
-  const submit = () =>
+  const submit = (params: object = {}) =>
     run(async () => {
       try {
         let id = made.current;
@@ -1428,7 +1476,7 @@ function NewAsset(props: {
           props.onCreated(id);
           ok = !!(await props.chain(id, null, [
             ["brief", { prompt, category }],
-            ["concepts", {}],
+            ["concepts", params],
           ]));
         } else {
           const up = await api.upload(id, file!);
@@ -1560,19 +1608,12 @@ function NewAsset(props: {
             {dim === "2d" ? (
               <PictureForm kind={kind2} onKind={setKind2} missing={props.missing} ready={!!prompt.trim()} busy={busy} onRun={pictures} />
             ) : (
-              <Category name="new-category" value={category} onChange={setCategory} />
-            )}
-            {dim === "2d" ? null : props.missing("concepts") ? (
               <>
-                <p className="note warn">Concept-image files weren't found. Your description stays here while you set them up.</p>
-                <a className="button primary" href={setupAt("concepts")}>
-                  Set up concept images
-                </a>
+                <Category name="new-category" value={category} onChange={setCategory} />
+                <div className="row reference-actions">
+                  <ConceptActions missing={props.missing} busy={busy} ready={!!prompt.trim()} onRun={submit} />
+                </div>
               </>
-            ) : (
-              <button className="primary" disabled={busy || !prompt.trim()} onClick={submit}>
-                {busy ? "Starting…" : "Generate 4 concepts"}
-              </button>
             )}
           </>
         ) : (
@@ -1638,7 +1679,7 @@ function NewAsset(props: {
                 ? "Click Remove background to cut out your subject. You can check the result before you make the 3D model. A picture that is already transparent keeps its own cut-out."
                 : "Click Import model to add it as it is. Its materials stay unchanged. Then you can check it, export it, or edit it in Blender."}
             </p>
-            <button className="primary" disabled={busy || !file} onClick={submit}>
+            <button className="primary" disabled={busy || !file} onClick={() => submit()}>
               {busy ? "Working…" : dim === "2d" ? "Add the picture" : mode === "image" ? "Remove background" : "Import model"}
             </button>
           </>
@@ -1656,6 +1697,9 @@ const STEP_ACTS: Record<string, string> = {
   redraw: "Redrawing the picture",
   sprites: "Rendering sprites",
   trellis2: "Generating the 3D model",
+  vecshape: "Generating geometry with VecShape",
+  direct3d: "Refining geometry with Direct3D V3 1.1",
+  normal: "Predicting surface normals with Marigold 1.1",
   clean: "Cleaning",
   remesh: "Simplifying",
   uv: "Unwrapping",
@@ -1834,12 +1878,12 @@ function Workspace(props: {
     if (version && version !== v.version) props.pick(version);
   };
   const opens = (t: Task, i: number): (() => void) | null => {
-    const at = (step: string) => {
-      const x = newest((y) => y.step === step && y.params?.op !== "texture");
+    const at = (...steps: string[]) => {
+      const x = newest((y) => steps.includes(y.step) && y.params?.op !== "texture");
       return x ? () => goTab(i, x.version) : null;
     };
     if (t.id === "generate") return at("prep");
-    if (t.id === "prepare") return at("trellis2");
+    if (t.id === "prepare") return at("trellis2", "vecshape", "direct3d");
     return inTab(i).some(fits) ? () => goTab(i) : null;
   };
   // a cut-out can be compared with the picture it came from
@@ -2273,7 +2317,7 @@ function Workspace(props: {
           editing={animEditing}
           parts={partNames(v)}
           quads={!!src && ancestors(versions, src).find((a) => a.step === "remesh")?.params?.topology === "quad"}
-          overlay={v.step === "concepts" ? <Candidates key={`${id}/${v.version}`} asset={id} version={v} chain={props.chain} /> : null}
+          overlay={v.step === "concepts" ? <Candidates key={`${id}/${v.version}`} asset={id} version={v} chain={props.chain} missing={props.missing} /> : null}
           hint={v.step === "brief" ? "The concept images appear here." : null}
         >
           {originalFile && (
@@ -2776,27 +2820,15 @@ function ToolBody(props: {
   const imported = !generated(versions, v);
   switch (tool) {
     case "describe":
-      return <EditBrief asset={props.asset} version={v} versions={versions} chain={props.chain} missing={props.missing("concepts")} />;
+      return <EditBrief asset={props.asset} version={v} versions={versions} chain={props.chain} missing={props.missing} />;
     case "concepts": {
-      if (v.step !== "brief") return <ConceptsPanel />;
-      const missing = props.missing("concepts"); // UX-09: a known-missing capability makes the setup link the main action
+      if (v.step !== "brief") return <ConceptsPanel krea={v.params.generator === "krea"} />;
       return (
         <>
           <p>
             "{String(v.params.prompt ?? "")}" · {String(v.params.category ?? "")}
           </p>
-          {missing ? (
-            <>
-              <p className="note warn">Concept-image files weren't found. Your description stays here.</p>
-              <a className="button primary" href={setupAt("concepts")}>
-                Set up concept images
-              </a>
-            </>
-          ) : (
-            <button className="primary" disabled={busy} onClick={() => go(v.version, [["concepts", {}]])}>
-              Generate 4 concepts
-            </button>
-          )}
+          <ConceptActions missing={props.missing} busy={busy} onRun={(params) => go(v.version, [["concepts", params]])} />
         </>
       );
     }
@@ -2828,8 +2860,11 @@ function ToolBody(props: {
     }
     case "prepare": {
       const from = RECIPE.some(([s]) => s === v.step) ? v.step : ""; // an interrupted preparation goes on from its last step
+      const ref = line[1];
       return (
         <section id="prepare">
+          {ref?.step === "prep" && ["vecshape", "trellis2"].includes(v.step) &&
+            <Geometry key={v.version} version={v} reference={ref} submit={(jobs, parent = v.version) => props.chain(props.asset, parent, jobs)} />}
           <PrepareForm key={tool} {...props} from={from} button={from ? "Continue preparation" : "Prepare model"} />
         </section>
       );
@@ -2877,6 +2912,7 @@ function ToolBody(props: {
           chain={props.chain}
           primary={primary}
           profiles={sheet ? EXPORTS_2D : EXPORTS}
+          sfxReady={!props.missing("sfx")}
         />
       );
       if (v.step !== "export") return exporter(v.step === "validate");
@@ -2899,6 +2935,12 @@ function ToolBody(props: {
             <p className="muted">
               {files.length} file{files.length === 1 ? "" : "s"}, with CREDITS.txt and LICENSES.json for your game's credits. {dest?.next}
             </p>
+            {v.note && <p className="note" role="status">{v.note}</p>}
+            {files.filter((f) => /\.wav$/i.test(f)).map((f) => (
+              <label key={f}>{basename(f)}
+                <audio controls preload="none" src={fileUrl(props.asset, v.version, f)} />
+              </label>
+            ))}
             {many ? <SaveExport asset={props.asset} version={v} primary /> : main && download(main, true)}
             {!many && files.length > 1 && (
               <ul className="downloads">
@@ -2934,7 +2976,7 @@ function ToolBody(props: {
 }
 
 // the description and the category, editable under a brief or a concepts version: a new brief and four new concepts
-function EditBrief(props: { asset: string; version: Meta; versions: Meta[]; chain: Chain; missing: boolean }) {
+function EditBrief(props: { asset: string; version: Meta; versions: Meta[]; chain: Chain; missing: (group: string) => boolean }) {
   const brief = ancestors(props.versions, props.version).find((a) => a.step === "brief");
   const [prompt, setPrompt] = useState(String(brief?.params.prompt ?? ""));
   const [category, setCategory] = useState(String(brief?.params.category ?? "prop"));
@@ -2946,25 +2988,26 @@ function EditBrief(props: { asset: string; version: Meta; versions: Meta[]; chai
         <textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
       </label>
       <Category name="edit-category" value={category} onChange={setCategory} />
-      <button
-        disabled={busy || props.missing || !prompt.trim()}
-        onClick={() =>
+      <ConceptActions
+        previous={props.version}
+        missing={props.missing}
+        busy={busy}
+        ready={!!prompt.trim()}
+        onRun={(params) =>
           run(() =>
             props.chain(props.asset, null, [
               ["brief", { prompt, category }],
-              ["concepts", {}],
+              ["concepts", params],
             ]),
           )
         }
-      >
-        Generate 4 concepts from this
-      </button>
+      />
     </div>
   );
 }
 
-function ConceptsPanel() {
-  return <p className="muted">Click the best picture in the view, then Use this image. The ranking is only a hint. It does not promise a good 3D model.</p>;
+function ConceptsPanel({ krea }: { krea: boolean }) {
+  return <p className="muted">Generated with {krea ? "Krea 2 Turbo" : "Z-Image Turbo"}. Review the images, select the best one and click Use this image. The ranking is only a hint.</p>;
 }
 
 // M46b: best first (server/presets.PRESETS); the default is the first this card runs, the user's own pick is kept
@@ -2973,6 +3016,7 @@ const GENERATORS: Record<string, [string, string]> = {
   "faithful-hq": ["Faithful, high quality", "Pixal3D, 20 steps and 4K textures: about a quarter longer than Faithful."],
   faithful: ["Faithful", "Pixal3D: follows the picture closely."],
   fast: ["Fast", "TRELLIS.2: another model, needs less memory."],
+  draft: ["Draft", "TRELLIS.2 at 512, 8 steps, 1K texture and up to 50k triangles. Skips loading both 1024 checkpoints."],
 };
 const PICKED = "effigy.generator"; // the generator the user chose, this browser only
 
@@ -3015,7 +3059,9 @@ function GeneratePanel(props: {
   const tooBig = (n: string) => gpu?.too_big?.find((t) => t.step === "trellis2" && t.value === n);
   const why = (t: NonNullable<ReturnType<typeof tooBig>>) => t.reason ?? `Needs about ${t.need_gb} GB of video memory; this GPU allows ${gpu?.budget_gb} GB.`;
   // M46b: the best this card runs (server order: best first) is the default, quality over speed (the owner)
-  const best = gpu === undefined ? undefined : names.find((n) => !tooBig(n)) ?? names[0];
+  const preferred = gpu?.recommended;
+  const best = gpu === undefined ? undefined :
+    preferred && names.includes(preferred) && !tooBig(preferred) ? preferred : names.find((n) => !tooBig(n)) ?? names[0];
   const chosen = (names.includes(preset) && !tooBig(preset) ? preset : best) ?? "";
   const seedOk = seed === "" || Number.isInteger(Number(seed));
   const [name, blurb] = GENERATORS[chosen] ?? [chosen, ""];
@@ -3037,6 +3083,15 @@ function GeneratePanel(props: {
         {name}
         {chosen === best && !tooBig(chosen) && names.length > 1 ? " — Recommended for this GPU" : ""} <span className="muted">{blurb}</span>
       </p>
+      {preferred === "fast" && !tooBig("fast") && (
+        <div className="stack">
+          <small className="muted">Legion 7 · RTX 3080 Laptop · 16 GB VRAM</small>
+          <div>
+            <button className="small" aria-pressed={chosen === "draft"} onClick={() => setPreset("draft")}>Draft · 512</button>{" "}
+            <button className="small" aria-pressed={chosen === "fast"} onClick={() => setPreset("fast")}>Fast · 1024</button>
+          </div>
+        </div>
+      )}
       {chosen && props.missing(group) ? (
         <>
           <p className="note warn">The {short} generator's files weren't found. Your reference stays here.</p>
@@ -3066,6 +3121,7 @@ function GeneratePanel(props: {
           Generate 3D
         </button>
       )}
+      <Geometry key={props.version.version} version={props.version} reference={props.version} submit={(jobs, parent = props.version.version) => props.chain(props.asset, parent, jobs)} />
       {pose && (
         <>
           <p className="muted">A character? Put it in a standing A-pose first, arms a little away from the body: it rigs and animates better (about a minute).</p>
@@ -3146,7 +3202,7 @@ function GeneratePanel(props: {
 }
 
 // the rest of the game-ready recipe after `from` ("" = all of it), with friendly, validated fields
-function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; chain: Chain; from: string; button: string; only?: string }) {
+function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; chain: Chain; from: string; button: string; only?: string; missing: (group: string) => boolean }) {
   const [faces, setFaces] = useState("10000");
   const [quads, setQuads] = useState(false); // M18: QuadriFlow; the budget then counts quads (2 triangles each)
   const [size, setSize] = useState("2048");
@@ -3158,11 +3214,15 @@ function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; ch
   const [close, setClose] = useState(""); // remesh: slits up to this many mm shut first; "" = off
   const [detaper, setDetaper] = useState(false); // bake: a flat prop's perspective taper undone
   const [bakeSource, setBakeSource] = useState("auto");
+  const [texture, setTexture] = useState(false);
+  const refined = ancestors(props.versions, props.version).some((a) => a.step === "direct3d");
+  const vec = !props.only && !generated(props.versions, props.version) && ancestors(props.versions, props.version).some((a) => a.step === "vecshape");
   const [busy, run] = useBusy();
   const v = props.version;
   const todo = (props.only ? RECIPE.filter(([s]) => s === props.only) : RECIPE.slice(RECIPE.findIndex(([s]) => s === props.from) + 1)).filter(
     ([s]) => s !== "bake" || bakeable(props.versions, v),
   ); // `only`: just that one step, on this version
+  if (vec && texture && !props.missing("fast")) todo.splice(todo.length - 1, 0, ["trellis2", "texture"]);
   const has = (s: string) => todo.some(([t]) => t === s);
   const prior = budgetOf(ancestors(props.versions, v));
   const n = Number(faces);
@@ -3176,7 +3236,8 @@ function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; ch
   const params: Record<string, object> = {
     clean: { ...(h ? { height_m: h } : {}), level: upright, ...(straighten ? { straighten: true } : {}), ...(press ? { press_to_floor: true } : {}), ...(solid ? { cleanup: true } : {}) },
     remesh: { faces: n, ...(quads ? { topology: "quad" } : {}), ...(mm ? { close: mm / 1000 } : {}) },
-    bake: { texture_size: Number(size), source: bakeSource, ...(detaper ? { detaper: true } : {}) },
+    trellis2: { preset: "retexture", texture_size: Number(size) },
+    bake: { texture_size: Number(size), source: bakeSource, ...(detaper ? { detaper: true } : {}), ...(refined ? { normal_map: true, hi_denoise: 2 } : {}) },
     validate: has("remesh") ? { max_triangles: triBudget(n, quads && "quad") } : prior ? { max_triangles: prior } : {},
   };
   const advanced = [
@@ -3263,7 +3324,14 @@ function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; ch
           <input type="number" min={100} max={2000000} step={1000} value={faces} onChange={(e) => setFaces(e.target.value)} />
         </label>
       )}
-      {has("bake") && (
+      {vec && (props.missing("fast") ? (
+        <p className="muted">Geometry only. <a href={setupAt("fast")}>Install Fast to generate PBR textures.</a></p>
+      ) : (
+        <label className="check">
+          <input type="checkbox" checked={texture} onChange={(e) => setTexture(e.target.checked)} /> Generate PBR textures with TRELLIS.2
+        </label>
+      ))}
+      {(has("bake") || has("trellis2")) && (
         <label>
           Texture size
           <select value={size} onChange={(e) => setSize(e.target.value)}>
@@ -3313,6 +3381,130 @@ function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; ch
   );
 }
 
+// decodeAudioData resamples to the context's rate. Downmix and write only the first ten seconds.
+async function referenceWav(source: Blob) {
+  const rate = 44100;
+  const clip = await new OfflineAudioContext(1, 1, rate).decodeAudioData(await source.arrayBuffer());
+  const channels = Array.from({ length: clip.numberOfChannels }, (_, i) => clip.getChannelData(i));
+  const samples = Math.min(clip.length, 10 * rate);
+  const wav = new DataView(new ArrayBuffer(44 + samples * 2));
+  const tag = (offset: number, text: string) => [...text].forEach((ch, i) => wav.setUint8(offset + i, ch.charCodeAt(0)));
+  tag(0, "RIFF");
+  wav.setUint32(4, wav.byteLength - 8, true);
+  tag(8, "WAVEfmt ");
+  wav.setUint32(16, 16, true);
+  wav.setUint16(20, 1, true);
+  wav.setUint16(22, 1, true);
+  wav.setUint32(24, rate, true);
+  wav.setUint32(28, rate * 2, true);
+  wav.setUint16(32, 2, true);
+  wav.setUint16(34, 16, true);
+  tag(36, "data");
+  wav.setUint32(40, samples * 2, true);
+  for (let i = 0; i < samples; i++) {
+    let sum = 0;
+    for (const ch of channels) sum += ch[i];
+    wav.setInt16(44 + 2 * i, Math.round(32767 * Math.max(-1, Math.min(1, sum / channels.length))), true);
+  }
+  return new Blob([wav.buffer], { type: "audio/wav" });
+}
+
+function SoundReference(props: { clip: Blob | null; setClip: (clip: Blob | null) => void; setBusy: (busy: boolean) => void }) {
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  const [state, setState] = useState<"idle" | "waiting" | "recording" | "decoding">("idle");
+  const recorder = useRef<MediaRecorder | null>(null);
+  const active = useRef(false);
+  const stop = () => {
+    const rec = recorder.current;
+    if (rec && rec.state !== "inactive") rec.stop();
+    rec?.stream.getTracks().forEach((t) => t.stop());
+  };
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      stop();
+      props.setBusy(false);
+    };
+  }, []);
+  useEffect(() => {
+    if (!props.clip) return;
+    const link = URL.createObjectURL(props.clip);
+    setUrl(link);
+    return () => URL.revokeObjectURL(link);
+  }, [props.clip]);
+  const finish = (error = "") => {
+    if (!active.current) return;
+    setError(error);
+    setState("idle");
+    props.setBusy(false);
+  };
+  const decode = async (source: Blob) => {
+    setState("decoding");
+    setError("");
+    props.setBusy(true);
+    try {
+      const clip = await referenceWav(source);
+      if (active.current) props.setClip(clip);
+      finish();
+    } catch {
+      finish("Could not read this audio. Try a short WAV file.");
+    }
+  };
+  const record = async () => {
+    setError("");
+    setState("waiting");
+    props.setBusy(true);
+    let stream: MediaStream | undefined;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!active.current) return stream.getTracks().forEach((t) => t.stop());
+      const rec = new MediaRecorder(stream);
+      recorder.current = rec;
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (event) => chunks.push(event.data);
+      rec.onstop = () => {
+        window.clearTimeout(timer);
+        rec.stream.getTracks().forEach((t) => t.stop());
+        if (active.current) void decode(new Blob(chunks, { type: rec.mimeType }));
+      };
+      rec.start();
+      const timer = window.setTimeout(stop, 10000);
+      setState("recording");
+    } catch {
+      stream?.getTracks().forEach((t) => t.stop());
+      finish("Microphone unavailable. Allow microphone access on localhost or choose an audio file.");
+    }
+  };
+  return (
+    <>
+      <p className="muted">Optional reference · first 10 seconds. The local export uses a temporary copy. Add it again to repeat the export.</p>
+      {props.clip ? (
+        <>
+          <audio aria-label="Reference preview" controls src={url || undefined} />
+          <button onClick={() => props.setClip(null)}>Remove reference</button>
+        </>
+      ) : (
+        <>
+          <label>
+            Reference audio
+            <input type="file" accept="audio/*" disabled={state !== "idle"} onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void decode(file);
+              e.target.value = "";
+            }} />
+          </label>
+          <button disabled={state === "waiting" || state === "decoding"} onClick={state === "recording" ? stop : record}>
+            {state === "recording" ? "Stop recording" : state === "waiting" ? "Waiting for permission…" : state === "decoding" ? "Preparing audio…" : "Record microphone"}
+          </button>
+        </>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </>
+  );
+}
+
 function ExportPanel(props: {
   asset: string;
   mesh: Meta | null;
@@ -3320,6 +3512,7 @@ function ExportPanel(props: {
   chain: Chain;
   title?: string;
   primary?: boolean;
+  sfxReady?: boolean;
   profiles?: typeof EXPORTS; // M53: a sprite sheet's 2D destinations
 }) {
   const profiles = props.profiles ?? EXPORTS;
@@ -3328,13 +3521,50 @@ function ExportPanel(props: {
   // a rigged character moves, a hull stays in the rest pose: off by default there, the user decides (M32)
   const rigged = !!props.mesh && ["rig_skin", "anim", "anim_edit"].includes(actsAs(props.mesh));
   const [collision, setCollision] = useState(!rigged);
+  const [footsteps, setFootsteps] = useState("");
+  const game = ["godot", "unity", "unreal", "web"].includes(dest);
+  const canStep = game && props.mesh?.outputs.rigged_anim?.endsWith(".glb");
+  const [sound, setSound] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [seconds, setSeconds] = useState("2");
+  const [seed, setSeed] = useState("0");
+  const [at, setAt] = useState("0");
+  const [feet, setFeet] = useState(false);
+  const [strength, setStrength] = useState(0.5);
+  const [clip, setClip] = useState<Blob | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const useSound = game && sound && props.sfxReady;
+  const syncFeet = useSound && canStep && feet;
+  const valid = prompt.trim() && +seconds >= 0.5 && +seconds <= 10 && seed && Number.isInteger(+seed) && +seed >= 0 && +seed <= 2147483647
+    && (!canStep || syncFeet || (at && +at >= 0 && +at <= 600));
   const [busy, run] = useBusy();
   const d = profiles.find((e) => e.id === dest)!;
   const fails = Number(props.report?.metrics?.fail ?? 0);
-  const params = {
-    profile: dest,
-    ...(d.lods ? { lods } : {}),
-    ...(d.collision ? { collision } : {}),
+  const submit = async () => {
+    setUploadError("");
+    let reference: string | undefined;
+    if (useSound && clip) {
+      try {
+        reference = (await api.soundReference(props.asset, clip)).id;
+      } catch (err) {
+        setUploadError(explain(err));
+        return;
+      }
+    }
+    const params = {
+      profile: dest,
+      ...(d.lods ? { lods } : {}),
+      ...(d.collision ? { collision } : {}),
+      ...(canStep && footsteps && !syncFeet ? { footsteps } : {}),
+      ...(useSound && { sfx: {
+        prompt: prompt.trim(), seconds: +seconds, seed: +seed,
+        ...(syncFeet ? { sync: "feet" } : { sync: "once", at: canStep ? +at : 0 }),
+        ...(reference && { reference, strength }),
+      } }),
+    };
+    const result = await props.chain(props.asset, props.mesh!.version, [["export", params]]);
+    if (!result && reference) await api.discardSound(props.asset, reference).catch(() => undefined);
   };
   return (
     <section>
@@ -3368,6 +3598,59 @@ function ExportPanel(props: {
           mesh beside the character.
         </p>
       )}
+      {canStep && !syncFeet && (
+        <>
+          <label>
+            Footstep sounds
+            <select value={footsteps} onChange={(e) => setFootsteps(e.target.value)}>
+              <option value="">Off</option>
+              <option value="stone">Stone</option>
+              <option value="wood">Wood</option>
+              <option value="grass">Grass</option>
+            </select>
+          </label>
+          {footsteps && <p className="muted">Includes original, procedurally generated WAV files and foot contact times in JSON. Use the timings to trigger sounds in your game.</p>}
+        </>
+      )}
+      {game && (props.sfxReady ? (
+        <fieldset className="stack" disabled={busy}>
+          <label className="check">
+            <input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} /> Generate a sound effect
+          </label>
+          {sound && (
+            <>
+              <label>
+                Sound prompt
+                <textarea rows={2} maxLength={500} placeholder="A heavy oak door creaks open" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+              </label>
+              <div className="pair">
+                <label>Duration (s)<input type="number" min="0.5" max="10" step="0.1" value={seconds} onChange={(e) => setSeconds(e.target.value)} /></label>
+                <label>Sound seed<input type="number" min="0" max="2147483647" value={seed} onChange={(e) => setSeed(e.target.value)} /></label>
+              </div>
+              {canStep && (
+                <label>
+                  Sound timing
+                  <select value={feet ? "feet" : "once"} onChange={(e) => setFeet(e.target.value === "feet")}>
+                    <option value="once">Once per animation clip</option>
+                    <option value="feet">At each foot contact</option>
+                  </select>
+                </label>
+              )}
+              {canStep && !feet && <label>Start in each clip (s)<input type="number" min="0" max="600" step="0.01" value={at} onChange={(e) => setAt(e.target.value)} /></label>}
+              <p className="muted">
+                {syncFeet ? "The generated sound replaces procedural footsteps. " : ""}
+                {canStep ? "Use the exported WAV and JSON cue times in your game." : "The export includes a separate WAV file."}
+              </p>
+              <SoundReference clip={clip} setClip={setClip} setBusy={setRecording} />
+              {clip && <label>Reference strength · {Math.round(strength * 100)}% (higher keeps more of the original)
+                <input type="range" min="0.05" max="0.95" step="0.05" value={strength} onChange={(e) => setStrength(+e.target.value)} />
+              </label>}
+              {!valid && <p className="muted">Enter a prompt, a duration of 0.5–10 seconds and a whole seed from 0 to 2147483647.{canStep && !feet && " Start at 0–600 seconds."}</p>}
+              {uploadError && <p className="error" role="alert">{uploadError}</p>}
+            </>
+          )}
+        </fieldset>
+      ) : <a href={setupAt("sfx")}>Set up text-to-sound effects</a>)}
       <p className="muted">
         {props.mesh && `This exports "${label(props.mesh)}" (${props.mesh.version.slice(0, 3)}). `}
         {!props.report ? "It has not been checked yet." : fails ? `${fails} check${fails > 1 ? "s" : ""} failed, so the export is not certified ready.` : ""}
@@ -3375,8 +3658,8 @@ function ExportPanel(props: {
       </p>
       <button
         className={props.primary ? "primary" : ""}
-        disabled={busy || !props.mesh || props.mesh.restricted}
-        onClick={() => run(() => props.chain(props.asset, props.mesh!.version, [["export", params]]))}
+        disabled={busy || !props.mesh || props.mesh.restricted || (useSound && (recording || !valid))}
+        onClick={() => run(submit)}
       >
         {fails ? "Export anyway" : "Export"} for {d.name}
       </button>
@@ -3411,7 +3694,7 @@ function Finish2D(props: { asset: string; version: Meta; versions: Meta[]; chain
   );
 }
 
-function Candidates(props: { asset: string; version: Meta; chain: Chain }) {
+function Candidates(props: { asset: string; version: Meta; chain: Chain; missing: (group: string) => boolean }) {
   const [scores, setScores] = useState<Record<string, any> | null | undefined>(undefined); // null = unavailable
   const [attempt, setAttempt] = useState(0);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -3462,9 +3745,7 @@ function Candidates(props: { asset: string; version: Meta; chain: Chain }) {
         >
           {chosen && fails(chosen).length ? "Use this image anyway" : "Use this image"}
         </button>
-        <button disabled={busy} onClick={() => run(() => props.chain(props.asset, v.parent, [["concepts", {}]]))}>
-          Generate 4 more
-        </button>
+        <ConceptActions more previous={v} missing={props.missing} busy={busy} onRun={(params) => run(() => props.chain(props.asset, v.parent, [["concepts", params]]))} />
         {scores === null && (
           <span className="muted">
             Checks unavailable
@@ -3579,6 +3860,9 @@ const STEP_HELP: Record<string, StepHelp> = {
     needs: "A brief version.",
     params: [
       ["n", "how many pictures (default 4)"],
+      ["generator", "krea for Krea 2 Turbo, omit for Z-Image Turbo"],
+      ["backend", "q6 (default) or w4a4 for Krea 2 Turbo"],
+      ["disk", "true to stream Krea weights from SSD and reduce RAM use"],
       ["seed", "a number: the same seed gives the same pictures"],
     ],
     example: { n: 4 },
@@ -3773,6 +4057,8 @@ const STEP_HELP: Record<string, StepHelp> = {
       ["profile", "unity, unreal, godot, web, print or obj"],
       ["lods", "true: lower-detail copies for distance"],
       ["collision", "true: a simple collision shape"],
+      ["footsteps", "stone, wood or grass for animated characters in Godot, Unity, Unreal or Web exports"],
+      ["sfx", "Optional sound effect with prompt, seconds, seed and sync (once or feet). Add at for a cue in seconds when using once."],
     ],
     example: { profile: "godot" },
   },
@@ -5683,10 +5969,13 @@ const gb = (bytes: number) => `${(bytes / 1e9).toFixed(2)} GB`;
 // what each install group enables (tools/download_models.py groups)
 // in workflow order
 const CAPABILITIES: [string, string, string][] = [
-  ["concepts", "Concept images", "Makes four pictures from your description."],
+  ["krea", "Krea 2 Turbo · Q6_K", "Preferred for 3D references once installed. Runs locally on Windows x64 with an NVIDIA GPU."],
+  ["krea-w4a4", "Krea 2 Turbo · W4A4 (experimental)", "Optional Nunchaku backend for NVIDIA GPUs. Separate download of about 17.37 GB. Compare it with Q6_K on your hardware."],
+  ["concepts", "Concept images", "Z-Image Turbo generates 3D references, 2D pictures and textures."],
   ["faithful", "3D model, Faithful (recommended)", "Makes the 3D model from your picture. This is the recommended one."],
   ["fast", "3D model, Fast (alternative)", "Makes the 3D model from your picture with less memory. Use it if Faithful does not run."],
   ["multiview", "3D model from four views", "Makes the Faithful 3D model from a four-view turnaround of your character or object instead of one picture (22 GB more)."],
+  ["normals", "Surface normals for Direct3D", "Predicts aligned surface normals from the reference image with Marigold 1.1. Optional, about 2.58 GB."],
   ["texture", "Face detail", "Sharpens your picture before it is copied onto the face."],
   ["refine", "Texture detail", "Redraws a texture's fine detail, such as buttons, stitching and wood grain (Z-Image + Tile, 2 GB more)."],
   [
@@ -5699,6 +5988,7 @@ const CAPABILITIES: [string, string, string][] = [
   ["pose", "Character skeleton", "Finds a character's joints to fit its skeleton (DWPose, 0.1 GB)."],
   ["skin", "Learned skinning", "Attaches the mesh to the skeleton with learned weights (SkinTokens). Optional: Blender's bone heat works without it."],
   ["clips", "Ready-made animations", "Idle, walk, run and dozens more for people, and each animal's own (Mesh2Motion, CC0)."],
+  ["sfx", "Stable Audio 3 Small-SFX", "Generates local game sound effects from text and optional audio references during export."],
   ["kimodo", "Text to motion", "Makes an animation from a sentence (NVIDIA Kimodo). Needs a Hugging Face login with access to Meta Llama 3."],
   ["mocap", "Motion from video", "Turns a video of a person into an animation for your character (NVIDIA GEM-X, 7 GB)."],
   ["styles", "2D styles", "Pixel art, classic painting and children's drawing looks for 2D pictures (three Z-Image LoRAs, 0.5 GB)."],
@@ -5706,6 +5996,7 @@ const CAPABILITIES: [string, string, string][] = [
 ];
 // models behind an access gate on Hugging Face: the licence to accept first
 const GATED: [string, string][] = [
+  ["stabilityai/stable-audio-3-small-sfx", "Stability AI Community License"],
   ["facebook/dinov3", "DINOv3 License"],
   ["meta-llama/", "Meta Llama 3 Community License"],
 ];
@@ -6279,6 +6570,13 @@ function Welcome(props: {
         <h2>
           <span className="n">3</span> What you want to make
         </h2>
+        {props.models?.some((m) => m.groups.includes("krea")) && pick !== "everything" && (
+          <p className="muted">
+            {done("krea") ? "Krea 2 Turbo is ready for 3D references." : (
+              <>For local 3D references, <a href={setupAt("krea")}>set up Krea 2 Turbo</a> first. Return here after it finishes to skip the Z-Image download.</>
+            )}
+          </p>
+        )}
         <div className="presets" role="radiogroup" aria-label="What you want to make">
           {(presets ?? []).map((p) => (
             <label key={p.id} className="card choice">
@@ -6376,6 +6674,7 @@ function Setup(props: {
   onDev: (on: boolean) => void;
 }) {
   const [licences, setLicences] = useState<Licence[]>([]);
+  const [acceptKrea, setAcceptKrea] = useState(false);
   const [envs, setEnvs] = useState<Env[] | null>(null);
   const [presets, setPresets] = useState<Preset[] | null>(null);
   const [hf, setHf] = useState<HfStatus | null>(null);
@@ -6411,14 +6710,14 @@ function Setup(props: {
     api.presets().then(setPresets, () => undefined);
   }, [busy]);
   const lic = Object.fromEntries(licences.map((r) => [r.name, r]));
-  const install = (g: string, repair = false) => props.guard(api.installModels(g, repair).then(({ job_id }) => props.track(job_id, `install ${g}`)));
+  const install = (g: string, repair = false) => props.guard(api.installModels(g, repair, acceptKrea).then(({ job_id }) => props.track(job_id, `install ${g}`)));
   // installed = every pinned file there at its size and the feature's environment in step with uv.lock (M35b)
   const status = (g: string) => {
     const job = downloads.filter((j) => j.step === `install ${g}`).at(-1);
     const rows = models.filter((m) => m.groups.includes(g));
     // a gated model needs the login only while this account may not read its repo (unknown counts as not)
     const allowed = (m: Model) => Object.entries(hf?.access ?? {}).some(([repo, ok]) => ok && m.name.startsWith(repo));
-    const gate = rows.find((m) => !m.installed && GATED.some(([p]) => m.name.startsWith(p)) && !allowed(m));
+    const gate = rows.find((m) => !m.installed && (g !== "sfx" || m.missing_bytes !== 0) && GATED.some(([p]) => m.name.startsWith(p)) && !allowed(m));
     const here = rows.filter((m) => m.installed).reduce((t, m) => t + m.bytes, 0);
     const missing = rows.reduce((t, m) => t + m.missing_bytes, 0);
     const env = envs?.find((e) => e.groups.includes(g));
@@ -6430,6 +6729,7 @@ function Setup(props: {
     if (big && !complete) return key("off", `Needs a bigger card · about ${big.need_gb} GB of video memory, this one allows ${gpu?.budget_gb} GB`);
     if (job?.status === "queued") return key("busy", "Queued · starts after the install before it");
     if (job?.status === "running") return key("busy", job.text || "Starting…");
+    if (g === "sfx" && complete && job?.status === "failed") return key("bad", "Audio setup failed", ["Repair", true], job.error?.message);
     if (complete && !envNote) return key("ok", `Ready to use · ${gb0(here)}`, undefined, "All required model files are present at their expected sizes and the Python environment is ready.");
     if (job?.status === "failed" && job.error?.code !== "gated") return key("bad", "Install failed · try again", ["Try again", false], job.error?.message);
     if (gate || job?.error?.code === "gated") return key("off", "Needs a Hugging Face login first", ["Install", false]);
@@ -6437,7 +6737,9 @@ function Setup(props: {
     if (rows.some((m) => m.partial)) return key("bad", `Needs repair · ${size(missing)} missing or damaged`, ["Repair", true]);
     return key("off", `Not installed · ${size(missing)} to download`, ["Install", false]);
   };
-  const feats = CAPABILITIES.map(([g, title, what]) => ({ g, title, what, st: status(g) }));
+  const feats = CAPABILITIES
+    .filter(([g]) => !["krea", "krea-w4a4", "sfx"].includes(g) || models.some((m) => m.groups.includes(g)))
+    .map(([g, title, what]) => ({ g, title, what, st: status(g) }));
   const need = feats.filter((f) => !f.st.ok).length;
   // what the user can make now, by the guided setup's sets; the rest is optional (UX-12)
   const ready = (presets ?? []).filter((p) => p.id !== "everything" && p.groups.every((g) => status(g).ok));
@@ -6483,6 +6785,23 @@ function Setup(props: {
             <div key={g} className={`card${props.cap === g ? " target" : ""}`} id={`cap-${g}`} tabIndex={-1}>
               <strong>{title}</strong>
               <span className="muted">{what}</span>
+              {g === "sfx" && (
+                <p className="muted">
+                  Review the <a href="https://stability.ai/license" target="_blank" rel="noreferrer">Stability AI licence</a> and request
+                  access on <a href="https://huggingface.co/stabilityai/stable-audio-3-small-sfx" target="_blank" rel="noreferrer">Hugging Face</a>.
+                </p>
+              )}
+              {["krea", "krea-w4a4"].includes(g) && (st.act || st.ok) && (
+                <>
+                  <p className="muted">
+                    The <a href="https://www.krea.ai/krea-2-licensing" target="_blank" rel="noreferrer">Krea 2 Community License</a> allows commercial use below US$1 million in total revenue over the past 12 months, including affiliates.
+                  </p>
+                  <label className="check">
+                    <input type="checkbox" checked={acceptKrea} onChange={(e) => setAcceptKrea(e.target.checked)} />
+                    <span>I accept the Krea licence and will review prompts and generated images before use or sharing.</span>
+                  </label>
+                </>
+              )}
               <span className="status" title={st.title}>
                 <i className={`dot ${st.dot}`} />
                 {st.text}
@@ -6493,14 +6812,14 @@ function Setup(props: {
                 </span>
               )}
               {st.act && (
-                <button onClick={() => install(g, st.act![1])}>
+                <button disabled={["krea", "krea-w4a4"].includes(g) && !acceptKrea} onClick={() => install(g, st.act![1])}>
                   {st.act[0]}
                 </button>
               )}
               {st.job?.status === "queued" && <button onClick={() => props.guard(api.cancel(st.job!.job_id))}>Cancel</button>}
               {st.ok && (
-                <button className="small" title="Optional: check the installation and replace missing or damaged model files." onClick={() => install(g, true)}>
-                  Verify installation
+                <button className="small" disabled={["krea", "krea-w4a4"].includes(g) && !acceptKrea} title="Optional: check the installation and replace missing or damaged model files." onClick={() => install(g, true)}>
+                  {g === "sfx" ? "Repair or reinstall audio" : "Verify installation"}
                 </button>
               )}
               {gate && !gate.installed && (
@@ -6551,16 +6870,14 @@ function Setup(props: {
       <p className="muted">When you export, these lines are written into CREDITS.txt. Put them in your game's credits.</p>
       <div id="attributions" className="note">
         <ul>
-          {licences
-            .filter((r) => r.attribution)
-            .map((r) => (
-              <li key={r.name}>
-                <strong className="attribution">{r.attribution}</strong>{" "}
-                <span className="muted">
-                  ({r.name}, {r.license})
-                </span>
-              </li>
-            ))}
+          {Array.from(new Set(licences.map((r) => r.attribution).filter(Boolean))).map((credit) => (
+            <li key={credit}>
+              <strong className="attribution">{credit}</strong>{" "}
+              <span className="muted">
+                ({licences.filter((r) => r.attribution === credit).map((r) => `${r.name}, ${r.license}`).join("; ")})
+              </span>
+            </li>
+          ))}
         </ul>
       </div>
       <h2>Developer options</h2>

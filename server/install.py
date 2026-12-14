@@ -17,6 +17,7 @@ from pathlib import Path
 
 from server import gpu_amd, jobs, models, settings
 from server.library import ApiError
+from tools import install_krea, install_krea_w4a4, install_sfx
 
 ROOT = Path(__file__).resolve().parents[1]
 # the environment each model group's step runs in; every other group's runs in .venv-ml
@@ -69,8 +70,8 @@ PRESETS = [
     (
         "everything",
         "Everything",
-        "All of it, plus the Fast 3D model (less memory), the four-view model and Parts.",
-        sorted(models.GROUPS),
+        "Core tools, the Fast 3D model, four-view model and Parts. Install Krea and sound effects separately.",
+        sorted(models.GROUPS - {"krea", "krea-w4a4", "sfx", "normals"}),
     ),
 ]
 _turn = threading.Lock()  # one install at a time; the others wait, queued
@@ -151,8 +152,17 @@ def too_big(group: str) -> str | None:
 def presets() -> list[dict]:
     """Each preset with what it puts on disk (shared entries once) and what is still to download; Everything
     leaves out what this card cannot use (M46c)."""
+    from server import machine
+
+    use_fast = machine.legion()
+    # Krea is optional and installed separately. No extra Z-Image download for 3D-only setups.
+    have_krea = "krea" in models.GROUPS and not models.missing_bytes("krea")
     out = []
     for key, name, what, groups in PRESETS:
+        if use_fast and key != "everything":
+            groups = ["fast" if g == "faithful" else g for g in groups]
+        if have_krea and key != "everything":
+            groups = [g for g in groups if g != "concepts"]
         groups = [g for g in groups if not too_big(g)]
         rows = [models.state(e) for e in models.entries() if set(e["groups"]) & set(groups)]
         want, have = sum(r["want"] for r in rows), sum(r["have"] for r in rows)
@@ -174,6 +184,10 @@ def install(group: str, repair: bool = False) -> jobs.Job:
         raise ApiError(
             404, "not_found", f"no model group {group!r} (one of {sorted(models.GROUPS)})"
         )
+    if group in ("krea", "krea-w4a4") and (os.name != "nt" or gpu_amd.active()):
+        raise ApiError(
+            409, "unsupported", "Krea 2 Turbo in this build needs Windows x64 and an NVIDIA GPU."
+        )
     if why := too_big(group):  # M46c: a 6.7 GB download this card could never run
         raise ApiError(409, "oom", why)
     from server.storage import _drive  # the drive or mount point, even before the folder exists
@@ -193,8 +207,29 @@ def install(group: str, repair: bool = False) -> jobs.Job:
             raise ApiError(409, "busy", f"{group} is already being installed")
         # the rest of this group and of the queued ones, and a GB to spare. ponytail: a repair's files
         # of the right size but the wrong hash count as there; they are few
-        need = sum(models.missing_bytes(g) for g in {group, *(j.params["group"] for j in active)})
+        queued = {group, *(j.params["group"] for j in active)}
+        need = sum(models.missing_bytes(g) for g in queued)
+        if "krea" in queued and not (models.root() / install_krea.RUNTIME_DIR).is_dir():
+            need += install_krea.RUNTIME_BYTES
         drive = _drive(models.root())
+        runtime_bytes = sum(
+            helper.RUNTIME_BYTES
+            for name, env, helper in (
+                ("sfx", ".venv-sfx", install_sfx),
+                ("krea-w4a4", ".venv-krea-w4a4", install_krea_w4a4),
+            )
+            if name in queued and not jobs.venv_python(env).is_file()
+        )
+        if runtime_bytes:
+            app_drive = _drive(ROOT)
+            if drive == app_drive:
+                need += runtime_bytes
+            elif shutil.disk_usage(app_drive).free < runtime_bytes + 2**30:
+                raise ApiError(
+                    507,
+                    "no_space",
+                    f"Allow {runtime_bytes / 1e9 + 1.1:.1f} GB on {app_drive} for the optional environments.",
+                )
         free = shutil.disk_usage(drive).free
         if need and free < need + 2**30:
             raise ApiError(
@@ -232,6 +267,18 @@ def _work(job: jobs.Job) -> None:
             bad = [f"{e['where']}/{r}" for e in _entries(group) for r in models.state(e)["bad"]]
             if bad:
                 raise _Failed("failed", f"{len(bad)} files still missing or damaged, e.g. {bad[0]}")
+            if group == "krea":
+                _say(job, None, "Verifying and preparing the local Krea CUDA runtime")
+                with _gpu(job):
+                    install_krea.ensure_runtime(models.root())
+            if group == "sfx":
+                _say(job, None, "Setting up the local Stable Audio 3 environment")
+                with _gpu(job):
+                    install_sfx.ensure_runtime(jobs.uv(), repair=repair)
+            if group == "krea-w4a4":
+                _say(job, None, "Setting up the isolated Krea W4A4 environment")
+                with _gpu(job):
+                    install_krea_w4a4.ensure_runtime(jobs.uv(), models.root(), repair=repair)
             end = "done", None
         except _Failed as e:
             end = "failed", {"code": e.code, "message": str(e)}
@@ -422,9 +469,10 @@ def _download(job: jobs.Job, group: str) -> None:
     counter = threading.Thread(target=_progress, args=(job, group, stop), daemon=True)
     counter.start()
     try:
-        rc, lines = _cmd(
-            job, [jobs._python("download_models"), "-m", "tools.download_models", group]
-        )
+        cmd = [jobs._python("download_models"), "-m", "tools.download_models", group]
+        if group in ("krea", "krea-w4a4"):
+            cmd.append("--accept-krea-license")
+        rc, lines = _cmd(job, cmd)
     finally:
         stop.set()
         counter.join(5)

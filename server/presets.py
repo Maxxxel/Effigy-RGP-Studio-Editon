@@ -41,8 +41,24 @@ PRESETS = {
             "steps": 12,
             "texture_size": 2048,
         },
+        "draft": {
+            "op": "generate",
+            "weights": "fast",
+            "pipeline_type": "512",
+            "steps": 8,
+            "faces": 50_000,
+            "texture_size": 1024,
+        },
         # M12: run on a UV-mapped mesh version; image = a prep version (default: the one up the chain)
         "retexture": {"op": "texture", "resolution": 1024, "steps": 12, "texture_size": 2048},
+    },
+    "vecshape": {"int8": {"steps": 30}},
+    "normal": {"balanced": {"steps": 4, "resolution": 768}},
+    "direct3d": {
+        "preview": {"resolution": 512, "steps": 4, "max_tokens": 32_768, "target_faces": 50_000},
+        "balanced": {"resolution": 1024, "steps": 8, "max_tokens": 75_000, "target_faces": 200_000},
+        "detail": {"resolution": 1024, "steps": 15, "max_tokens": 75_000, "target_faces": 200_000},
+        "ultra": {"resolution": 1536, "steps": 15, "max_tokens": 100_000, "target_faces": 300_000},
     },
     # M43b texture detail: the defaults; not in CHAINS until the owner accepts it on the bench
     "refine": {"detail": {}},
@@ -50,7 +66,11 @@ PRESETS = {
 GENERATE = [name for name, p in PRESETS["trellis2"].items() if p["op"] == "generate"]
 # M46c: a download group only a bigger card can use, and the (step, params) whose need decides: Setup offers it, and
 # "Everything" includes it, only where that fits (server/install)
-GROUP_NEED = {"refine-full": ("refine", {"tile": "full"})}
+GROUP_NEED = {
+    "refine-full": ("refine", {"tile": "full"}),
+    "krea": ("concepts", {"generator": "krea"}),
+    "krea-w4a4": ("concepts", {"generator": "krea", "backend": "w4a4"}),
+}
 # M46b: the card the app is built for (the RTX 5080 Laptop, 15.92 GB): a setting it cannot run is an extra for bigger
 # cards, never a warning (server/machine.check)
 REFERENCE_GB = 15.92
@@ -63,6 +83,7 @@ LOWER = {
         "resolution": 512,
         "texture_size": 1024,
     },
+    "direct3d": PRESETS["direct3d"]["preview"],
     "refine": {"texture_size": "keep", "tile": "lite"},
     "redraw": {"window": 768},  # M61: smaller windows for the same picture
     # M46a: a model kept on the GPU because the budget seemed to hold it: offload it instead
@@ -133,7 +154,11 @@ def reserve_gb(total: float) -> float:
 # the 32 GB laptop (docs/bench/m45.md): trellis2 Faithful 19.3–21.7, Fast 18.4 (21.3 after an in-process swap,
 # which jobs.py no longer does). The pre-flight refuses a step while less than this is free: Windows paged and
 # the worker died or crawled at ~3 GB free. Not listed: not measured, no check.
-RAM_GB = {"trellis2": 20}
+RAM_GB = {
+    "trellis2": 20,
+    "direct3d": 12,
+    "vecshape": 12,
+}  # optional engines: conservative estimates
 # M46b: at 1536, est.: the worker's ~18 GB plus the 1536 mesh (23.2 M faces against 10.8 M; host RAM fell to ~2 GB
 # free on the 32 GB laptop, m46.md)
 RAM_HD_GB = 28
@@ -143,6 +168,10 @@ def ram_need(step: str, params: dict) -> float | None:
     """The host RAM (GB) `step` needs to load its models in a fresh process with `params`; None: not measured."""
     if step == "trellis2" and params.get("pipeline_type") == "1536_cascade":
         return RAM_HD_GB
+    if step == "concepts" and params.get("generator") == "krea":
+        return (
+            8 if params.get("disk") is True else 16
+        )  # estimated free host RAM with disk/CPU offload
     return RAM_GB.get(step)
 
 
@@ -181,6 +210,19 @@ def variants(step: str) -> tuple[str | None, dict] | None:
 
 def need_gb(step: str, params: dict) -> float | None:
     """The VRAM `step` needs with `params`; None: not measured. An unknown value counts as the largest."""
+    # Optional engines: planning allowances, not Effigy measurements. Keep them out of
+    # the core Setup requirements. The actual torch cap still tracks free VRAM at launch.
+    if step == "concepts" and params.get("generator") == "krea":
+        return 12.5  # estimated at 1024² with the Q6_K transformer and CPU offload
+    if step == "export" and params.get("sfx") is not None:
+        return 4.0  # planning allowance for short Stable Audio 3 Small-SFX clips
+    if step == "vecshape":
+        return 8.0
+    if step == "normal":
+        return 4.0  # estimated with module CPU offload, one 768px image
+    if step == "direct3d":
+        res = params.get("resolution", 1024)
+        return 6.0 if res == 512 else 10.0 if res == 1024 else 14.0
     row = VRAM_GB.get(step)
     if not isinstance(row, tuple):
         return row
@@ -214,7 +256,8 @@ def best(step: str, gb: float | None) -> str:
     if not names:
         raise ValueError(f"{step} has no generate presets to pick the best from")
     fits = [n for n in names if gb is not None and need_gb(step, PRESETS[step][n]) <= gb]
-    return fits[0] if fits else names[-1]
+    # Fast remains the fallback on an unknown GPU. Draft trades fidelity for shorter iterations.
+    return fits[0] if fits else ("fast" if step == "trellis2" else names[-1])
 
 
 # Whole-asset chains (PLAN §5 presets), run by tools/bench.py. "build" steps run one after another, each

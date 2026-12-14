@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from server import blender_install, gltfpack_install, gpu_amd, library, presets, settings
+from server import blender_install, gltfpack_install, gpu_amd, library, presets, settings, soundrefs
 from server.library import ApiError
 from server.presets import LOWER
 
@@ -106,8 +106,13 @@ def publish(event: str, data: dict) -> None:
 
 def _log(job: Job, line: str) -> None:
     line = line.rstrip()
-    with open(library.root() / job.asset_id / "jobs.log", "a", encoding="utf-8") as f:
-        f.write(f"{job.id} {job.step} {line}\n")
+    try:
+        with open(library.root() / job.asset_id / "jobs.log", "a", encoding="utf-8") as f:
+            f.write(f"{job.id} {job.step} {line}\n")
+    except FileNotFoundError:
+        # An asset may disappear between publishing its terminal status and the last log line.
+        if job.status not in ("done", "cancelled", "failed"):
+            raise
     publish("log", {"job_id": job.id, "line": line})
 
 
@@ -123,6 +128,8 @@ def _pump(job_of, stream) -> None:
 
 # the environment each step runs in (the rest: .venv-ml), and the uv dependency group that makes each one
 STEP_VENV = {
+    "direct3d": ".venv-direct3d",
+    "vecshape": ".venv-direct3d",
     "rig_skin": ".venv-skin",
     "hunyuan": ".venv-hunyuan",
     "motion": ".venv-kimodo",
@@ -155,6 +162,8 @@ def _python(step: str) -> str:
         return sys.executable
     venv = STEP_VENV.get(step, ".venv-ml")
     if not (exe := venv_python(venv)).is_file():
+        if venv == ".venv-direct3d":
+            raise RuntimeError(f"{step} needs the optional install-direct3d.bat setup.")
         raise RuntimeError(
             f"{venv} missing: install its feature in Setup (or UV_PROJECT_ENVIRONMENT={venv} uv sync "
             f"--frozen --group {VENV_GROUP[venv]})"
@@ -325,7 +334,15 @@ def _key(job: Job) -> tuple:
     """What a resident worker holds: its step and the model its params pick (trellis2's `weights`). M45: a
     switch of model happens in a fresh process: swapping in place peaked at 21 GB of host RAM (the freed
     model's heap stays with the process) and left the 32 GB laptop paging."""
-    return job.step, presets.variant(job.step, job.params)
+    if job.step == "concepts" and job.params.get("generator") == "krea":
+        return "concepts", "krea-w4a4" if job.params.get("backend") == "w4a4" else "krea"
+    model = presets.variant(job.step, job.params)
+    if job.step == "trellis2":
+        if job.params.get("op") == "texture":
+            model = "texture"
+        elif model == "fast" and job.params.get("pipeline_type") == "512":
+            model = "fast_512"
+    return job.step, model
 
 
 def _resident(job: Job) -> bool:
@@ -415,9 +432,14 @@ def submit(
     if (
         name := params.get("preset")
     ) is not None:  # a preset's name stands for its params (agent 2026-10-11)
-        if name == "best" and step in presets.PRESETS:  # M46b: the best this card fits
+        if name == "best" and step == "trellis2":  # M46b: the best this card fits
+            from server import machine
+
             total = v[0] / 1024 if (v := _smi("memory.total")) else None
-            name = presets.best(step, presets.budget_gb(total) if total else None)
+            if total and 15 <= total <= 17 and machine.legion():
+                name = "fast"
+            else:
+                name = presets.best(step, presets.budget_gb(total) if total else None)
         if name not in presets.PRESETS.get(step, {}):
             raise ApiError(
                 400,
@@ -507,11 +529,14 @@ def _run(job: Job) -> None:
     try:
         _run_locked(job)
     finally:
+        soundrefs.cleanup(job)
         _rearm_idle()
 
 
 def _light(job: Job) -> bool:
     """A light step or step:op: runs beside the resident worker and needs no VRAM of its own."""
+    if job.step == "export" and job.params.get("sfx") is not None:
+        return False  # release resident 3D and image models before sound generation
     return job.step in LIGHT or f"{job.step}:{job.params.get('op')}" in LIGHT
 
 
@@ -579,17 +604,25 @@ def _preflight(job: Job) -> dict | None:
     job.budget = presets.budget_gb(total, free)  # this run's cap: what other programs leave now
     if refused := _refusal(job.step, job.params, need, total, free):
         return refused
-    if not _resident(job) and (
-        ram := presets.ram_need(job.step, job.params)
-    ):  # a fresh process loads the models
+    if (
+        not _resident(job) or (job.step == "concepts" and job.params.get("generator") == "krea")
+    ) and (ram := presets.ram_need(job.step, job.params)):  # a fresh process loads the models
         total_ram, free_ram = presets.ram_gb()
         if free_ram < ram:
+            disk = (
+                job.step == "concepts"
+                and job.params.get("generator") == "krea"
+                and job.params.get("backend", "q6") == "q6"
+                and not job.params.get("disk")
+            )
             return {
                 "code": "oom",
+                **({"suggest": {"disk": True}} if disk else {}),
                 "message": (
                     f"{job.step} needs about {ram:.0f} GB of free memory (RAM) to load its models and this "
                     f"computer has {free_ram:.1f} of {total_ram:.0f} GB free: close other programs (a "
                     "browser, a game, another AI app) and run it again"
+                    + (". Alternatively, enable Stream Krea weights from SSD." if disk else "")
                 ),
             }
     return None
@@ -599,6 +632,10 @@ def _oom_message(step: str, need: float | None, budget: float | None, message: s
     """A step's own OOM, with what it may use here and what it measured on the reference laptop."""
     here = f": it may use {budget:.1f} GB of this GPU" if budget else ""
     there = f", it needed about {need:.1f} GB on the 16 GB reference laptop" if need else ""
+    if step in ("direct3d", "vecshape", "normal", "export") or (
+        step == "concepts" and need != presets.VRAM_GB["concepts"]
+    ):
+        there = f", estimated budget {need:.1f} GB" if need else ""
     return f"{step} ran out of video memory{here}{there} ({message})"
 
 

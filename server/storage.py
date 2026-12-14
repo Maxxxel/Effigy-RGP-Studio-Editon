@@ -38,6 +38,9 @@ VENVS = {
     ".venv-gemx": ("motion from video", True),
     ".venv-moge": ("depth for parallax layers", True),
     ".venv-hunyuan": ("the experimental Hunyuan engine", True),
+    ".venv-direct3d": ("Direct3D and VecShape", True),
+    ".venv-sfx": ("local sound effects", True),
+    ".venv-krea-w4a4": ("Krea W4A4", True),
 }
 TOOLS = {"python": "The bundled Python", "blender": "Blender", "gltfpack": "gltfpack"}
 LOW_BYTES, LOW_SHARE = 20 * 2**30, 0.10  # a drive is low under 20 GB or 10 % free

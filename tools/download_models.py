@@ -1,6 +1,7 @@
 """Fetch the models the steps use into EFFIGY_MODELS (default models/), at pinned revisions.
 
-    uv run --group ml python -m tools.download_models [fast] [faithful] [multiview] [concepts] [styles] [pose] [canon-flux] [skin] [clips] [texture] [kimodo] [parts] [refine]   (default: all)
+    uv run --group ml python -m tools.download_models [fast] [faithful] [multiview] [concepts] [styles] [pose] [canon-flux] [skin] [clips] [texture] [kimodo] [parts] [refine]   (default: all core groups)
+    uv run --group ml python -m tools.download_models krea --accept-krea-license   (optional, Windows CUDA)
 
 Folders under models/ are plain copies (`local_dir`) so the steps load them with no network; repos the
 steps open by id (BiRefNet, Z-Image) go into the Hugging Face cache, which HF_HUB_CACHE points at
@@ -18,16 +19,41 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
 
 from server.settings import models_root
+from tools import install_krea, install_krea_w4a4
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = models_root()  # EFFIGY_MODELS, else the folder chosen in the app (M35c)
 os.environ.setdefault("HF_HUB_CACHE", str(MODELS / "hub"))
 # (groups, repo, revision, local folder or None = HF cache, snapshot_download filters)
 PINNED = [
+    (
+        "normals",
+        "prs-eth/marigold-normals-v1-1",
+        "09cfdd258cb281fa006cf1afcd2284376d16687d",
+        "marigold-normals-v1-1",
+        {
+            "allow_patterns": [
+                "model_index.json",
+                "README.md",
+                "*/config.json",
+                "scheduler/*.json",
+                "tokenizer/*",
+                "*.fp16.safetensors",
+            ]
+        },
+    ),
+    (
+        "sfx",
+        "stabilityai/stable-audio-3-small-sfx",
+        "05ca3857881c94a2b84026b1111c537d78f5f9f0",
+        "stable-audio-3-small-sfx",
+        {"ignore_patterns": ["*.png"]},
+    ),
     (
         "fast",
         "microsoft/TRELLIS.2-4B",
@@ -89,7 +115,7 @@ PINNED = [
         {"allow_patterns": ["geosam2.pt", "README.md"]},
     ),
     (
-        "fast faithful",
+        "fast faithful krea krea-w4a4",
         "ZhengPeng7/BiRefNet",
         "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4",
         None,
@@ -336,6 +362,11 @@ FILES += [
 ]
 
 
+# Listed individually so Setup can share, repair and remove files as usual.
+PINNED.extend(install_krea.PINNED)
+PINNED.extend(install_krea_w4a4.PINNED)
+FILES.extend(install_krea.FILES)
+FILES.extend(install_krea_w4a4.FILES)
 MANIFEST = Path(__file__).with_name("models_manifest.json")
 
 
@@ -388,21 +419,36 @@ SIZES = sizes()
 
 
 def fetch(url: str, sha256: str, dest: Path) -> None:
-    if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == sha256:
-        return
+    if dest.is_file():
+        with dest.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() == sha256:
+                return
     dest.parent.mkdir(parents=True, exist_ok=True)
-    data = urllib.request.urlopen(url, timeout=120).read()
-    if hashlib.sha256(data).hexdigest() != sha256:
-        raise RuntimeError(f"{url}: SHA-256 mismatch, not saved")
-    dest.write_bytes(data)
+    # CUDA runtime ZIPs are hundreds of MB. Verify before replacing any installed file.
+    with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
+        staged = Path(folder) / dest.name
+        digest = hashlib.sha256()
+        with urllib.request.urlopen(url, timeout=120) as response, staged.open("wb") as f:
+            while block := response.read(8 << 20):
+                digest.update(block)
+                f.write(block)
+        if digest.hexdigest() != sha256:
+            raise RuntimeError(f"{url}: SHA-256 mismatch, not saved")
+        staged.replace(dest)
 
 
 def main(groups: list[str]) -> int:
     from huggingface_hub import snapshot_download
     from huggingface_hub.errors import GatedRepoError
 
+    # The Krea licence requires an explicit choice. Never include it in bulk downloads.
+    if {"krea", "krea-w4a4"} & set(groups) and "--accept-krea-license" not in groups:
+        print("Read https://www.krea.ai/krea-2-licensing and add --accept-krea-license to agree.")
+        return 2
     failed = []
     for group, repo, revision, folder, filters in PINNED:
+        if group in ("krea", "krea-w4a4", "sfx", "normals") and group not in groups:
+            continue
         if groups and not set(group.split()) & set(groups):
             continue
         print(f"{repo} @ {revision[:7]} -> {MODELS / folder if folder else 'HF cache'}", flush=True)
@@ -419,7 +465,7 @@ def main(groups: list[str]) -> int:
             )
             failed.append(repo)
     for group, url, sha256, path in FILES:
-        if not groups or group in groups:
+        if group in groups or (not groups and group not in ("krea", "krea-w4a4")):
             print(f"{url} -> {MODELS / path}", flush=True)
             fetch(url, sha256, MODELS / path)
     return 1 if failed else 0

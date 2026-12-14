@@ -283,6 +283,9 @@ def test_blender_lab_mcp_addon(monkeypatch):
                     except Exception as e:  # noqa: BLE001 - the add-on sends any traceback back
                         reply = {"status": "error", "message": repr(e)}
                 body = json.dumps(reply).encode() + b"\0"
+                if not data:  # _probe closes after one byte. Do not write again to that socket.
+                    conn.sendall(body)
+                    continue
                 conn.sendall(body[:10])  # arrives in pieces
                 conn.sendall(body[10:])
 
@@ -381,7 +384,14 @@ def test_open_starts_blender_when_setup_says_so(tmp_path, monkeypatch):
         threading.Timer(1.0, lambda: up.append(1)).start()
         return Running()
 
-    monkeypatch.setattr(blender_client.subprocess, "Popen", popen)
+    # Keep the Blender stub local. The GPU watcher may still be polling nvidia-smi.
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        blender_client,
+        "subprocess",
+        SimpleNamespace(Popen=popen, DEVNULL=blender_client.subprocess.DEVNULL),
+    )
     opens = [
         threading.Thread(target=lambda: started.append(blender_client.ensure())) for _ in range(2)
     ]

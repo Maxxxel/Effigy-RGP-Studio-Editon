@@ -4,6 +4,13 @@
 
 <h1 align="center">Effigy</h1>
 
+**Red Guinea Pig Studio · Legion 7** — [Windows-Schnellstart auf Deutsch](docs/howto/legion-7.md) · [Codex, MCP und CLI](docs/howto/codex.md) ·
+RTX 3080 Laptop 16 GB / 32 GB RAM · Krea 2 Turbo Q6 + optional W4A4 · Draft & Fast · VecShape INT8 · Direct3D V3 1.1 INT8 · local sound prompts and microphone references.
+
+**RGP update 2026-12-14:** optional surface-normal conditioning, refinement inside Codex recipes,
+and detail-preserving baking. [Changes and research](docs/bench/rgp-2026-12-14.md).
+The new Windows/CUDA paths still need a measured run on the Legion; no laptop speedup is claimed.
+
 <p align="center">
   <b>Game-ready 3D assets, textures and 2D sprites from a picture or a sentence, made on your own GPU.</b><br>
   Generate, clean, retopologize, texture, rig, animate and export, offline, on one 16 GB NVIDIA card.<br>

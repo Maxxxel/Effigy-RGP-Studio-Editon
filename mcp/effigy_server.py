@@ -62,11 +62,11 @@ STOP = ToolAnnotations(  # cancelling throws away the work done so far
 )
 
 INSTRUCTIONS = (
-    "Effigy: local 3D, 2D and texture/material assets. Versions are append-only. Find assets with list_assets "
-    "(kind=texture for materials). inspect_textures and texture_map inspect maps; edit_texture creates, "
-    "generates, paints via replacement, upscales, enhances or applies materials. import_texture_set imports "
-    "PBR/engine maps; extract_material saves a model material; export profile textures packages it. "
-    "Jobs return job_id: poll job_status. describe_steps and effigy://guide document every workflow."
+    "Effigy manages versioned local 3D, 2D, material and sound outputs. Check studio_status and "
+    "describe_pipeline. Use run_pipeline with a recipe or custom steps, then pipeline_status. Use "
+    "describe_steps and run_step for individual jobs, job_status for progress and look to inspect. "
+    "Never guess asset or version ids. Prefer a dry run before GPU work. Check licences, validation "
+    "and rig fit. Use copy_export on a completed export. Read effigy://guide for details."
 )
 server = MCPServer("effigy", instructions=INSTRUCTIONS)
 
@@ -113,6 +113,9 @@ STEP_LABELS = {
     "brief": "Description",
     "concepts": "Concept images",
     "prep": "Cut-out reference",
+    "vecshape": "VecShape mesh",
+    "direct3d": "Direct3D V3 mesh",
+    "normal": "Aligned surface normals",
     "canon": "Re-posed reference",
     "transform": "Moved model",
     "blender": "Blender edit",
@@ -843,7 +846,9 @@ def export(
 ) -> dict:
     """Use this to export a version for godot|unreal|unity|web|print|obj, or a sprite sheet (pixelize,
     sprites) for godot-2d|unreal-2d, or profile textures for a standalone/model material ZIP and individual maps.
-    options: lods, collision; textures takes material (slot index). Includes CREDITS.txt + LICENSES.json. to_folder: an existing absolute directory; the files are
+    Options include lods and collision. Textures takes material (slot index). Game profiles support
+    footsteps stone/wood/grass, and sfx with prompt, seconds (0.5–10), seed, sync (once or feet), at
+    (seconds for once), optional reference id from sound_reference and strength. Includes credits. to_folder: an existing absolute directory; the files are
     also copied into a new <asset>_<profile> folder in it (an existing one is refused). Returns {status,
     version, files}, or running + job_id."""
     target = None
@@ -901,6 +906,187 @@ def export(
             ) from None
         files = [str(d) for d in dests]
     return out | {"files": files}
+
+
+# --- automation: every client uses the backend's scheduler and the same version history ----------
+
+
+@server.tool(annotations=READ)
+def studio_status() -> dict:
+    """Use this first to check the local Effigy server, GPU/RAM, models, optional geometry engines,
+    Python environments, Blender and current jobs. No installs. Missing model groups require Setup."""
+    return api("GET", "/api/studio")
+
+
+@server.tool(annotations=READ)
+def describe_pipeline() -> dict:
+    """Use this to see built-in recipes, options and custom step chaining before calling run_pipeline."""
+    return api("GET", "/api/pipelines/recipes") | {
+        "custom": 'steps is a list of {id,step,params,on}. id defaults to s1, s2 etc. on defaults to the previous result. Use input for parent, or a previous id. In params use {"$version":"id"} to insert an earlier result\'s version. See describe_steps.',
+        "example": {
+            "name": "Forest scout",
+            "recipe": "game-character",
+            "options": {
+                "prompt": "A forest scout in a green coat",
+                "preset": "fast",
+                "clips": ["Walk"],
+                "footsteps": "grass",
+                "profile": "godot",
+            },
+            "dry_run": True,
+        },
+    }
+
+
+@server.tool(annotations=ADD)
+def run_pipeline(
+    recipe: str = "",
+    options: dict | None = None,
+    steps: list[dict] | None = None,
+    name: str = "",
+    asset_id: str = "",
+    parent: str | None = None,
+    dry_run: bool = False,
+) -> dict:
+    """Use this to schedule a complete local workflow and return its pipeline_id immediately.
+    Give a new name OR an existing asset_id with optional parent version. Pass a recipe (game-prop,
+    game-character, animated-export) and options, or steps from describe_steps. See describe_pipeline for
+    exact options. dry_run=true expands and checks the plan without new assets, downloads or jobs.
+    For a sound reference, create_asset first and pass its asset_id and options.sfx.reference from
+    sound_reference. Poll pipeline_status, then inspect get_version and copy_export. Each new name
+    creates another asset. After lost replies use list_pipelines before retrying. Jobs survive an MCP
+    disconnect while Effigy stays open. Check the validate result even when the export succeeds."""
+    return api(
+        "POST",
+        "/api/pipelines",
+        {
+            "recipe": recipe,
+            "options": options or {},
+            "steps": steps,
+            "name": name,
+            "asset_id": asset_id,
+            "parent": parent,
+            "dry_run": dry_run,
+        },
+    )
+
+
+@server.tool(annotations=READ)
+def pipeline_status(pipeline_id: str, wait_s: float = 0) -> dict:
+    """Use this to follow run_pipeline. Wait 0 to 45 seconds. Returns current step and job, completed
+    versions, last version and any failure. Status is queued, running, done, failed or cancelled."""
+    end = time.monotonic() + min(max(wait_s, 0), 45)
+    while True:
+        row = api("GET", f"/api/pipelines/{_q(pipeline_id)}")
+        remaining = end - time.monotonic()
+        if row["status"] not in ("queued", "running") or remaining <= 0:
+            return row
+        anyio.from_thread.check_cancelled()
+        time.sleep(min(1.0, remaining))
+
+
+@server.tool(annotations=READ)
+def list_pipelines(asset_id: str = "") -> dict:
+    """Use this to find recent pipeline ids in this backend session, optionally for a single asset."""
+    return api("GET", "/api/pipelines" + ("?asset_id=" + _q(asset_id) if asset_id else ""))
+
+
+@server.tool(annotations=STOP)
+def cancel_pipeline(pipeline_id: str) -> dict:
+    """Use this to stop a pipeline and its current job. Completed versions stay available."""
+    return api("POST", f"/api/pipelines/{_q(pipeline_id)}/cancel", {})
+
+
+@server.tool(annotations=READ)
+def list_clips(template: str = "mixamo52") -> dict:
+    """Use this for installed motion clip names, including creature skeletons. Check licences before use."""
+    return {"clips": api("GET", "/api/clips?template=" + _q(template))}
+
+
+@server.tool(annotations=ADD)
+def copy_export(asset_id: str, version: str, to_folder: str) -> dict:
+    """Use this to copy an already completed export including credits, sound and JSON into a new
+    asset_profile directory in an existing absolute local folder. Check skipped for restrictions and existing files."""
+    return api(
+        "POST",
+        "/api/export/copy",
+        {"folder": to_folder, "items": [{"asset_id": asset_id, "version": version}]},
+    )
+
+
+def _reference_pcm(path: str) -> bytes:
+    import math
+    import struct
+    import wave
+
+    import numpy as np
+    from scipy.signal import resample_poly
+
+    src = Path(path)
+    if not src.is_absolute() or src.suffix.lower() != ".wav" or not src.is_file():
+        raise ToolError("bad_path: Select an existing local PCM WAV file by absolute path.")
+    try:
+        with wave.open(str(src), "rb") as f:
+            channels, width, rate, n, kind, _ = f.getparams()
+            if (
+                channels not in (1, 2)
+                or width not in (1, 2, 3, 4)
+                or kind != "NONE"
+                or not 8000 <= rate <= 192000
+                or not 1 <= n <= rate * 10
+            ):
+                raise ValueError
+            buf = f.readframes(n)
+            if len(buf) != channels * width * n:
+                raise ValueError
+    except (wave.Error, OSError, EOFError, ValueError, struct.error, OverflowError):
+        raise ToolError(
+            "bad_params: Use up to 10 seconds of mono or stereo PCM WAV (8–192 kHz)."
+        ) from None
+    if width == 1:
+        x = (np.frombuffer(buf, np.uint8).astype(np.float32) - 128) / 128
+    elif width == 3:
+        # Sign-extend packed little-endian 24-bit PCM via a left shift into int32.
+        packed = np.zeros((n * channels, 4), np.uint8)
+        packed[:, 1:] = np.frombuffer(buf, np.uint8).reshape(-1, 3)
+        x = packed.view("<i4").astype(np.float32) / 2**31
+    else:
+        x = np.frombuffer(buf, f"<i{width}").astype(np.float32) / 2 ** (width * 8 - 1)
+    mono = x.reshape(n, channels).mean(axis=1)
+    if rate != 44100:
+        g = math.gcd(rate, 44100)
+        mono = resample_poly(mono, 44100 // g, rate // g)
+    dest = io.BytesIO()
+    with wave.open(dest, "wb") as f:
+        f.setparams((1, 2, 44100, 0, "NONE", "PCM"))
+        f.writeframes(
+            np.clip(np.rint(mono[:441000] * 32768), -32768, 32767).astype("<i2").tobytes()
+        )
+    return dest.getvalue()
+
+
+@server.tool(annotations=ADD)
+def sound_reference(asset_id: str, path: str) -> dict:
+    """Use this to stage a user-selected local PCM WAV recording (max 10s) on an existing asset.
+    Pass the returned id once as sfx.reference on that asset's export. Use sfx.strength 0.05–0.95.
+    Only the converted audio goes to the local app. The source file is untouched."""
+    if urllib.parse.urlsplit(API).hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise ToolError("bad_path: Sound references require a local Effigy server.")
+    req = urllib.request.Request(
+        f"{API}/api/assets/{_q(asset_id)}/sound-reference",
+        data=_reference_pcm(path),
+        headers={"Content-Type": "audio/wav"},
+        method="PUT",
+    )
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+            req, timeout=30
+        ) as res:
+            return json.load(res)
+    except urllib.error.HTTPError as e:
+        raise _err(e) from None
+    except OSError as e:
+        raise ToolError(f"upload_failed: {e}. Is Effigy running?") from None
 
 
 # --- Blender ----------------------------------------------------------------------------------
