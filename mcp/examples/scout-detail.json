@@ -1,0 +1,19 @@
+{
+  "name": "Waldläufer Detail",
+  "recipe": "game-character",
+  "options": {
+    "prompt": "Full body 3D game character, adult forest scout, green tunic, short leather boots, A-pose, empty open hands, both feet visible, plain light grey background",
+    "generator": "krea",
+    "seed": 7,
+    "preset": "fast",
+    "clips": [
+      "Idle_A",
+      "Walk"
+    ],
+    "footsteps": "grass",
+    "profile": "godot",
+    "refine": "balanced",
+    "conditioning": "normal"
+  },
+  "dry_run": true
+}

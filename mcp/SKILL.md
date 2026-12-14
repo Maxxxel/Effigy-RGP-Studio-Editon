@@ -26,6 +26,16 @@ For an audio reference use `sound_reference` with an existing asset and the user
 See `docs/howto/codex.md` for examples. Standard pipelines use Blender in the background without a separate
 Blender MCP server. The interactive Blender handoff is optional.
 
+Direct3D 1.1 is opt-in through recipe options `refine="preview"|"balanced"|"detail"`.
+`conditioning="normal"` runs Marigold on the original prep as a sibling branch. Its version is a
+reference for Direct3D while TRELLIS still uses the original colour image. Check `studio_status.geometry`
+for the installed Direct3D resolution and normal predictor before launching. The high-resolution result
+feeds the normal-map bake after simplification. Default workflows keep refinement off.
+Krea defaults to Q6. `backend="w4a4"` selects the optional Nunchaku runtime after Setup installation.
+Use it only when requested, installed and within the available memory budget. `disk` applies to Q6.
+For performance comparisons use the same reference, seed, resolution and stages. Report measured
+timings separately from estimates and results on other GPUs.
+
 ## Textures and materials
 
 Textures are their own assets (`kind="texture"`), and can also be edited on a model after rigging/animation.

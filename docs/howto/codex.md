@@ -54,6 +54,8 @@ Für ein neues Asset gib `name` an. Bei einem vorhandenen Asset verwende `asset_
 
 - `generator` ist standardmäßig `krea`. Mit `disk: true` liest Krea Gewichte bei Bedarf von der SSD. Bei einer passenden A-Pose kannst du mit `canon: false` das erneute Zeichnen überspringen.
 - Wähle `clips` aus `list_clips` oder beschreibe eine Bewegung mit `motion_prompt` und `motion_seconds` für Kimodo.
+- Mit `refine` wählst du `off`, `preview`, `balanced` oder `detail` für Direct3D 1.1 zwischen 3D-Erzeugung und Spielaufbereitung. `conditioning: "normal"` berechnet zusätzlich aus dem Originalbild eine Normalenansicht. Dafür muss die optionale Gruppe **Surface normals for Direct3D** installiert sein. Ohne diese Auswahl bleibt das Farbbild die Referenz. Die Standardrezepte lassen die Verfeinerung ausgeschaltet.
+- Mit `generator: "krea"` und `backend: "w4a4"` wählst du den optionalen Nunchaku-Modus. Installiere zuvor **Krea 2 Turbo · W4A4** und bestätige die Modellbedingungen. Der voreingestellte Modus heißt `q6`. Das SSD-Streaming über `disk` gehört zu Q6.
 - Als `profile` stehen `godot`, `unity`, `unreal` und `web` zur Wahl. `footsteps` erzeugt für `stone`, `wood` oder `grass` prozedurale Schritte. Eine Animation mit erkennbaren Fußgelenken und Bodenkontakten liefert Zeitmarken.
 - Prüfe nach `done` die Version des Schritts `check` mit `get_version`. Eine abgeschlossene Prüfung kann Warnungen oder Fehler im Modell melden. Für `copy_export` brauchst du `asset_id`, die Exportversion als `version` und einen vorhandenen absoluten Pfad als `to_folder`. Bestehende Ausgaben werden übersprungen.
 
@@ -68,6 +70,8 @@ Installiere für generierte Effekte Stable Audio 3 Small-SFX. Ersetze im Beispie
 Für eine eigene Vorlage wähle ein bestehendes Asset oder lege es mit `create_asset` an. Übergib `sound_reference` die `asset_id` und unter `path` den absoluten Pfad einer PCM-WAV-Datei von höchstens zehn Sekunden. Setze die zurückgegebene `id` in `sfx.reference` und z. B. `0.4` in `sfx.strength`. Starte die Pipeline für dieselbe `asset_id`. Die Referenz ist einmalig. Für einen einzelnen Effekt je Clip verwende `"sync": "once", "at": 0.35` für einen Beginn nach 0,35 Sekunden.
 
 ## Eigene Abläufe und Blender
+
+Das [Detailbeispiel](../../mcp/examples/scout-detail.json) verwendet Krea Q6, Fast, Direct3D 1.1 Balanced und eine Marigold-Normalenansicht. Es enthält `dry_run: true`. Ändere dies nach dem Einrichten der benötigten Modelle zu `false`, um die Figur zu erzeugen.
 
 `describe_steps` beschreibt Einzelschritte. Für eigene Ketten verwende `steps` mit bis zu 64 Einträgen. Jeder enthält `step` sowie optional `id`, `params` und `on`. Standardmäßig geht das letzte Ergebnis in den nächsten Schritt. Mit `on` wählst du `input` oder eine frühere Schritt-ID. In Parametern fügt `{"$version":"schritt_id"}` die entstandene Version ein.
 

@@ -391,7 +391,7 @@
    "4843f49e58afff88345806b94ca82e6cc9d8def6e7432e2853c677b154de0ed4"
   ]
  },
- "ZhengPeng7/BiRefNet@e2bf8e4460fc fast faithful krea -> HF cache": {
+ "ZhengPeng7/BiRefNet@e2bf8e4460fc fast faithful krea krea-w4a4 -> HF cache": {
   ".gitattributes": [
    1519,
    null
@@ -553,6 +553,24 @@
    null
   ]
  },
+ "felipesztutman/Krea-2-Turbo-W4A4-Nunchaku@200e3e95432d krea-w4a4 -> Krea-2-Turbo-W4A4/transformer": {
+  "LICENSE.pdf": [
+   137711,
+   "b82a2805162bde714a4eb27b9063c4fc3345d08a30be055134a6160e5430ba74"
+  ],
+  "NOTICE": [
+   384,
+   null
+  ],
+  "README.md": [
+   5832,
+   null
+  ],
+  "svdq-int4_r32-krea-2-turbo.safetensors": [
+   7974491808,
+   "dcfa7424606be62556375a6ebe79f2e51ca1e831225d2845106453422f883994"
+  ]
+ },
  "file:GEM-X/dinov3-6876159.zip": {
   "": [
    13486624,
@@ -599,6 +617,30 @@
   "": [
    441768465,
    "60d7f3be0ecf7d7c38c59cb97b091315e94ddb6ae464af77c76b367225c84b2e"
+  ]
+ },
+ "file:Krea-2-Turbo-W4A4/runtime/LICENSE": {
+  "": [
+   1072,
+   "42524ada69916048253bb50e7c3b09fbdea46ff190d27767a32496a5b4961ba9"
+  ]
+ },
+ "file:Krea-2-Turbo-W4A4/runtime/nunchaku-1.2.1+cu12.8torch2.8-cp312-cp312-win_amd64.whl": {
+  "": [
+   125467487,
+   "3c245ead6a6068b35364bd1b01ee64cf96bcb900da5c347bfdeb9d6360696d50"
+  ]
+ },
+ "file:Krea-2-Turbo-W4A4/runtime/nunchaku/models/attention_processors/krea2.py": {
+  "": [
+   5621,
+   "5bd9fa17b2419474c456afc5c2f8f010aefd2b6ca575704c9ee1b93a67e4ae90"
+  ]
+ },
+ "file:Krea-2-Turbo-W4A4/runtime/nunchaku/models/transformers/transformer_krea2.py": {
+  "": [
+   11165,
+   "3b01e025985e643686d8ac86aa9b27e560393688c01b7155f05c1027106feccb"
   ]
  },
  "file:MediaPipe/hand_landmarker.task": {
@@ -683,6 +725,48 @@
   "": [
    2025372,
    "814593d62522f5be8d6bd32df2a8fa3c7feb90a8e1a1ba43f4aaf0048555280d"
+  ]
+ },
+ "krea/Krea-2-Turbo@98e0fe118d17 krea-w4a4 -> Krea-2-Turbo-W4A4/base": {
+  "LICENSE.pdf": [
+   137711,
+   "b82a2805162bde714a4eb27b9063c4fc3345d08a30be055134a6160e5430ba74"
+  ],
+  "model_index.json": [
+   586,
+   null
+  ],
+  "scheduler/scheduler_config.json": [
+   486,
+   null
+  ],
+  "text_encoder/config.json": [
+   1559,
+   null
+  ],
+  "text_encoder/model.safetensors": [
+   8875715136,
+   "8434db05292f95e0041589a7c82abeb39385be59c85b54ae11caa7b45e9f4f13"
+  ],
+  "tokenizer/chat_template.jinja": [
+   5292,
+   null
+  ],
+  "tokenizer/tokenizer.json": [
+   11422650,
+   "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506"
+  ],
+  "tokenizer/tokenizer_config.json": [
+   664,
+   null
+  ],
+  "vae/config.json": [
+   791,
+   null
+  ],
+  "vae/diffusion_pytorch_model.safetensors": [
+   507591892,
+   "ab1b61103959913d6c7e628cf793dbb2ca4726a40a3b3ae206c52b8e75bf6f08"
   ]
  },
  "meta-llama/Meta-Llama-3-8B-Instruct@8afb486c1db2 kimodo -> HF cache": {
@@ -927,6 +1011,60 @@
   "z_image_turbo_childrens_drawings.safetensors": [
    170128264,
    "25b9959eb2054ccb9dd1815e90add6da3818f550e8e60a081392095830ff0f7a"
+  ]
+ },
+ "prs-eth/marigold-normals-v1-1@09cfdd258cb2 normals -> marigold-normals-v1-1": {
+  "README.md": [
+   5510,
+   null
+  ],
+  "model_index.json": [
+   512,
+   null
+  ],
+  "scheduler/scheduler_config.json": [
+   533,
+   null
+  ],
+  "text_encoder/config.json": [
+   633,
+   null
+  ],
+  "text_encoder/model.fp16.safetensors": [
+   680820392,
+   "bc1827c465450322616f06dea41596eac7d493f4e95904dcb51f0fc745c4e13f"
+  ],
+  "tokenizer/merges.txt": [
+   524619,
+   null
+  ],
+  "tokenizer/special_tokens_map.json": [
+   460,
+   null
+  ],
+  "tokenizer/tokenizer_config.json": [
+   855,
+   null
+  ],
+  "tokenizer/vocab.json": [
+   1059962,
+   null
+  ],
+  "unet/config.json": [
+   1813,
+   null
+  ],
+  "unet/diffusion_pytorch_model.fp16.safetensors": [
+   1731927776,
+   "e90ff52ea6b56275a633cab0138ef8448fb5cffc9c1f283fb13520233b46d947"
+  ],
+  "vae/config.json": [
+   711,
+   null
+  ],
+  "vae/diffusion_pytorch_model.fp16.safetensors": [
+   167335342,
+   "3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a"
   ]
  },
  "realrebelai/KREA-2_GGUFs@9721c3ec932c krea -> Krea-2-Turbo-Q6_K/transformer": {

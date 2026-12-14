@@ -415,7 +415,7 @@ function App() {
   // Only prefer the optional Krea generator after every model file has been confirmed.
   const missing = (group: string) => {
     const rows = (models ?? []).filter((m) => m.groups.includes(group));
-    return rows.length ? rows.some((m) => !m.installed) : group === "krea" || group === "sfx";
+    return rows.length ? rows.some((m) => !m.installed) : ["krea", "krea-w4a4", "sfx", "normals"].includes(group);
   };
   const track = (job_id: string, step: string, asset?: string, input?: string | null, of?: string) =>
     setJobs((all) => ({
@@ -1362,33 +1362,37 @@ function ConceptActions(props: {
   const [picked, choose] = useState("");
   const [disk, setDisk] = useState(false);
   const keepZ = props.previous?.step === "concepts" && props.previous.params.generator !== "krea" && !props.missing("concepts");
-  const group = picked || (keepZ || props.missing("krea") ? "concepts" : "krea");
-  const krea = group === "krea";
+  const keepW4 = props.previous?.step === "concepts" && props.previous.params.generator === "krea" && props.previous.params.backend === "w4a4" && !props.missing("krea-w4a4");
+  const group = picked || (keepW4 ? "krea-w4a4" : keepZ || props.missing("krea") ? "concepts" : "krea");
+  const krea = group === "krea" || group === "krea-w4a4";
+  const w4a4 = group === "krea-w4a4";
   return (
     <>
       <label>
         {props.more ? "Generate more with" : "Reference generator"}
         <select disabled={props.busy} value={group} onChange={(e) => choose(e.target.value)}>
           <option value="krea">Krea 2 Turbo · Q6_K{props.missing("krea") && " · Set up"}</option>
+          <option value="krea-w4a4">Krea 2 Turbo · W4A4 · experimental{props.missing("krea-w4a4") && " · Set up"}</option>
           <option value="concepts">Z-Image Turbo{props.missing("concepts") && " · Set up"}</option>
         </select>
       </label>
       {props.missing(group) ? (
         <a className="button primary" href={setupAt(group)}>
-          {krea ? "Set up Krea 2 Turbo" : "Set up concept images"}
+          {w4a4 ? "Set up Krea W4A4" : krea ? "Set up Krea 2 Turbo" : "Set up concept images"}
         </a>
       ) : (
-        <button className={props.more ? undefined : "primary"} disabled={props.busy || props.ready === false} onClick={() => props.onRun(krea ? { generator: "krea", ...(disk && { disk: true }) } : {})}>
+        <button className={props.more ? undefined : "primary"} disabled={props.busy || props.ready === false} onClick={() => props.onRun(krea ? { generator: "krea", ...(w4a4 ? { backend: "w4a4" } : disk ? { disk: true } : {}) } : {})}>
           {props.busy ? "Starting…" : props.more ? "Generate 4 more" : props.previous ? "Generate 4 concepts from this" : "Generate 4 concepts"}
         </button>
       )}
       {!props.more && !krea && props.missing("krea") && <a href={setupAt("krea")}>Set up Krea 2 Turbo</a>}
-      {krea && !props.missing("krea") && (
+      {group === "krea" && !props.missing("krea") && (
         <label className="check">
           <input type="checkbox" checked={disk} disabled={props.busy} onChange={(e) => setDisk(e.target.checked)} />
           <span>Stream Krea weights from SSD<br /><small className="muted">Uses less RAM, usually slower.</small></span>
         </label>
       )}
+      {w4a4 && <small className="muted">Optional Nunchaku backend. Compare quality and runtime on your GPU before using it for a batch.</small>}
     </>
   );
 }
@@ -1694,7 +1698,8 @@ const STEP_ACTS: Record<string, string> = {
   sprites: "Rendering sprites",
   trellis2: "Generating the 3D model",
   vecshape: "Generating geometry with VecShape",
-  direct3d: "Refining geometry with Direct3D V3",
+  direct3d: "Refining geometry with Direct3D V3 1.1",
+  normal: "Predicting surface normals with Marigold 1.1",
   clean: "Cleaning",
   remesh: "Simplifying",
   uv: "Unwrapping",
@@ -2859,7 +2864,7 @@ function ToolBody(props: {
       return (
         <section id="prepare">
           {ref?.step === "prep" && ["vecshape", "trellis2"].includes(v.step) &&
-            <Geometry key={v.version} version={v} reference={ref} submit={(jobs) => props.chain(props.asset, v.version, jobs)} />}
+            <Geometry key={v.version} version={v} reference={ref} submit={(jobs, parent = v.version) => props.chain(props.asset, parent, jobs)} />}
           <PrepareForm key={tool} {...props} from={from} button={from ? "Continue preparation" : "Prepare model"} />
         </section>
       );
@@ -3116,7 +3121,7 @@ function GeneratePanel(props: {
           Generate 3D
         </button>
       )}
-      <Geometry key={props.version.version} version={props.version} reference={props.version} submit={(jobs) => props.chain(props.asset, props.version.version, jobs)} />
+      <Geometry key={props.version.version} version={props.version} reference={props.version} submit={(jobs, parent = props.version.version) => props.chain(props.asset, parent, jobs)} />
       {pose && (
         <>
           <p className="muted">A character? Put it in a standing A-pose first, arms a little away from the body: it rigs and animates better (about a minute).</p>
@@ -3210,6 +3215,7 @@ function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; ch
   const [detaper, setDetaper] = useState(false); // bake: a flat prop's perspective taper undone
   const [bakeSource, setBakeSource] = useState("auto");
   const [texture, setTexture] = useState(false);
+  const refined = ancestors(props.versions, props.version).some((a) => a.step === "direct3d");
   const vec = !props.only && !generated(props.versions, props.version) && ancestors(props.versions, props.version).some((a) => a.step === "vecshape");
   const [busy, run] = useBusy();
   const v = props.version;
@@ -3231,7 +3237,7 @@ function PrepareForm(props: { asset: string; version: Meta; versions: Meta[]; ch
     clean: { ...(h ? { height_m: h } : {}), level: upright, ...(straighten ? { straighten: true } : {}), ...(press ? { press_to_floor: true } : {}), ...(solid ? { cleanup: true } : {}) },
     remesh: { faces: n, ...(quads ? { topology: "quad" } : {}), ...(mm ? { close: mm / 1000 } : {}) },
     trellis2: { preset: "retexture", texture_size: Number(size) },
-    bake: { texture_size: Number(size), source: bakeSource, ...(detaper ? { detaper: true } : {}) },
+    bake: { texture_size: Number(size), source: bakeSource, ...(detaper ? { detaper: true } : {}), ...(refined ? { normal_map: true, hi_denoise: 2 } : {}) },
     validate: has("remesh") ? { max_triangles: triBudget(n, quads && "quad") } : prior ? { max_triangles: prior } : {},
   };
   const advanced = [
@@ -3855,6 +3861,7 @@ const STEP_HELP: Record<string, StepHelp> = {
     params: [
       ["n", "how many pictures (default 4)"],
       ["generator", "krea for Krea 2 Turbo, omit for Z-Image Turbo"],
+      ["backend", "q6 (default) or w4a4 for Krea 2 Turbo"],
       ["disk", "true to stream Krea weights from SSD and reduce RAM use"],
       ["seed", "a number: the same seed gives the same pictures"],
     ],
@@ -5963,10 +5970,12 @@ const gb = (bytes: number) => `${(bytes / 1e9).toFixed(2)} GB`;
 // in workflow order
 const CAPABILITIES: [string, string, string][] = [
   ["krea", "Krea 2 Turbo · Q6_K", "Preferred for 3D references once installed. Runs locally on Windows x64 with an NVIDIA GPU."],
+  ["krea-w4a4", "Krea 2 Turbo · W4A4 (experimental)", "Optional Nunchaku backend for NVIDIA GPUs. Separate download of about 17.37 GB. Compare it with Q6_K on your hardware."],
   ["concepts", "Concept images", "Z-Image Turbo generates 3D references, 2D pictures and textures."],
   ["faithful", "3D model, Faithful (recommended)", "Makes the 3D model from your picture. This is the recommended one."],
   ["fast", "3D model, Fast (alternative)", "Makes the 3D model from your picture with less memory. Use it if Faithful does not run."],
   ["multiview", "3D model from four views", "Makes the Faithful 3D model from a four-view turnaround of your character or object instead of one picture (22 GB more)."],
+  ["normals", "Surface normals for Direct3D", "Predicts aligned surface normals from the reference image with Marigold 1.1. Optional, about 2.58 GB."],
   ["texture", "Face detail", "Sharpens your picture before it is copied onto the face."],
   ["refine", "Texture detail", "Redraws a texture's fine detail, such as buttons, stitching and wood grain (Z-Image + Tile, 2 GB more)."],
   [
@@ -6729,7 +6738,7 @@ function Setup(props: {
     return key("off", `Not installed · ${size(missing)} to download`, ["Install", false]);
   };
   const feats = CAPABILITIES
-    .filter(([g]) => !["krea", "sfx"].includes(g) || models.some((m) => m.groups.includes(g)))
+    .filter(([g]) => !["krea", "krea-w4a4", "sfx"].includes(g) || models.some((m) => m.groups.includes(g)))
     .map(([g, title, what]) => ({ g, title, what, st: status(g) }));
   const need = feats.filter((f) => !f.st.ok).length;
   // what the user can make now, by the guided setup's sets; the rest is optional (UX-12)
@@ -6782,7 +6791,7 @@ function Setup(props: {
                   access on <a href="https://huggingface.co/stabilityai/stable-audio-3-small-sfx" target="_blank" rel="noreferrer">Hugging Face</a>.
                 </p>
               )}
-              {g === "krea" && (st.act || st.ok) && (
+              {["krea", "krea-w4a4"].includes(g) && (st.act || st.ok) && (
                 <>
                   <p className="muted">
                     The <a href="https://www.krea.ai/krea-2-licensing" target="_blank" rel="noreferrer">Krea 2 Community License</a> allows commercial use below US$1 million in total revenue over the past 12 months, including affiliates.
@@ -6803,13 +6812,13 @@ function Setup(props: {
                 </span>
               )}
               {st.act && (
-                <button disabled={g === "krea" && !acceptKrea} onClick={() => install(g, st.act![1])}>
+                <button disabled={["krea", "krea-w4a4"].includes(g) && !acceptKrea} onClick={() => install(g, st.act![1])}>
                   {st.act[0]}
                 </button>
               )}
               {st.job?.status === "queued" && <button onClick={() => props.guard(api.cancel(st.job!.job_id))}>Cancel</button>}
               {st.ok && (
-                <button className="small" disabled={g === "krea" && !acceptKrea} title="Optional: check the installation and replace missing or damaged model files." onClick={() => install(g, true)}>
+                <button className="small" disabled={["krea", "krea-w4a4"].includes(g) && !acceptKrea} title="Optional: check the installation and replace missing or damaged model files." onClick={() => install(g, true)}>
                   {g === "sfx" ? "Repair or reinstall audio" : "Verify installation"}
                 </button>
               )}

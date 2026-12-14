@@ -389,9 +389,12 @@ def _zimage_candidates(prompts, seed, steps, out):
 
 def run(op, in_dir, out_dir, params):
     generator = params.get("generator", "zimage")
+    backend = params.get("backend", "q6")
     disk = params.get("disk", False)
-    if type(disk) is not bool or (disk and generator != "krea"):
-        raise StepError("bad_params", "disk is a boolean option for Krea only.")
+    if backend not in ("q6", "w4a4") or ("backend" in params and generator != "krea"):
+        raise StepError("bad_params", "backend is q6 or w4a4 for Krea only.")
+    if type(disk) is not bool or (disk and (generator != "krea" or backend != "q6")):
+        raise StepError("bad_params", "SSD streaming is a boolean option for Krea Q6 only.")
     if generator not in ("zimage", "krea") or (generator == "krea" and op != "run"):
         raise StepError(
             "bad_params", "Use krea or zimage for 3D concepts. Pictures and tiles use zimage."
@@ -413,7 +416,29 @@ def run(op, in_dir, out_dir, params):
         raise StepError("bad_params", "Krea expects 1–4 candidates and unsigned seeds below 2^53.")
     suffixes = variants(brief.get("category", "prop"))
     prompts = {k: brief["prompt_full"] + suffixes[k % len(suffixes)] for k in range(n)}
-    if generator == "krea":
+    extra_metrics = {}
+    if generator == "krea" and backend == "w4a4":
+        import gc
+
+        from steps import _krea_w4a4
+        from tools import install_krea_w4a4
+
+        # A direct --serve caller may switch generators in one worker. Release
+        # resident Z-Image weights and cycles from the previous foreground pass
+        # before the child reserves its separate VRAM budget.
+        _PIPE.clear()
+        gc.collect()
+        torch.cuda.empty_cache()
+        images, extra_metrics = _krea_w4a4.generate_many(
+            list(prompts.values()), seed, 1024, 1024, params.get("steps", 8), work_dir=out
+        )
+        if len(images) != n:
+            raise StepError("failed", "Krea W4A4 returned an incomplete batch.")
+        for k, image in enumerate(images):
+            image.save(out / f"cand_{k}.png")
+        models = [{"id": repo, "revision": rev} for _, repo, rev, _, _ in install_krea_w4a4.PINNED]
+        licenses = [m["id"] for m in models] + ["sztlink/krea2-nunchaku", "nunchux-ai/nunchaku"]
+    elif generator == "krea":
         from steps import _krea
         from tools import install_krea
 
@@ -450,6 +475,8 @@ def run(op, in_dir, out_dir, params):
             # Krea runs outside PyTorch. Only the segmentation pass is tracked here.
             ("mask_peak_vram_gb" if generator == "krea" else "peak_vram_gb"): round(peak, 2),
             "generator": generator,
+            **({"backend": backend} if generator == "krea" else {}),
+            **extra_metrics,
             "seed": seed,
         },
         "models": [*models, {"id": _birefnet.MODEL, "revision": _birefnet.REVISION}],

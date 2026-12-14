@@ -69,3 +69,27 @@ def test_nothing_private_leaves_the_machine(monkeypatch, tmp_path):
     out = gpu_report.private(text)
     assert root.lower() not in out.lower() and "Jane" not in out and "someone" not in out
     assert "other" not in out and r"<app>\steps" in out and "Users/<user>/models" in out
+
+
+def test_direct3d_benchmark_uses_fast_without_vecshape(monkeypatch):
+    calls = []
+
+    def run(api, asset, step, parent, params):
+        calls.append((step, parent, params))
+        return {"status": "done", "version": "004_direct3d"}, 2, 1
+
+    monkeypatch.setattr(gpu_report, "run_job", run)
+    monkeypatch.setattr(gpu_report, "gpu_query", lambda *args: None)
+    monkeypatch.setattr(gpu_report, "version_meta", lambda *args: {"metrics": {}})
+    specs = {row[0]: row for row in gpu_report.PROBES}
+    versions = {"fast": "002_trellis2", "normal": "003_normal"}
+    row = gpu_report.probe("local", "test", versions, {"direct3d"}, specs["direct3d"], 12)
+    assert row["status"] == "done" and row["input_probe"] == "fast"
+    row = gpu_report.probe("local", "test", versions, {"direct3d"}, specs["direct3d-normal"], 12)
+    assert row["status"] == "done" and calls[1][1] == "002_trellis2"
+    assert calls[1][2]["reference"] == "003_normal"
+    assert "reference" not in specs["direct3d-normal"][2]
+    assert (
+        gpu_report.probe("local", "test", {}, {"direct3d"}, specs["direct3d-normal"], 12)["status"]
+        == "skipped"
+    )

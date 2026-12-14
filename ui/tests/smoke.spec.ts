@@ -199,6 +199,7 @@ async function mockAsset(page: Page, id: string, versions: any[], extra: Record<
     prep: { image: "image.png", image_rgb: "image_rgb.png", crop: "crop.json" },
     vecshape: { mesh: "mesh.glb" },
     direct3d: { mesh: "mesh.glb" },
+    normal: { image: "image.png" },
     trellis2: { mesh: "hi.glb", ovoxel: "ovoxel.npz", preview: "preview.png" },
     clean: { mesh: "mesh.glb", report: "report.json" },
     remesh: { mesh: "mesh.glb", report: "report.json" },
@@ -842,6 +843,56 @@ test("Krea: default for 3D references without Z-Image, switchable for more pictu
   expect(posted.slice(-2)).toEqual([["brief", { prompt: "a golden lantern", category: "prop" }], ["concepts", { generator: "krea", disk: true }]]);
   await page.goto("/#/asset/mock_krea?version=010_brief");
   await expect(generator).toHaveValue("krea");
+});
+
+test("Krea: W4A4 is explicit, disables SSD streaming and stays selected for more concepts", async ({ page }) => {
+  await page.route("**/api/models", (r) => r.fulfill({ json: [
+    { name: "Q6", groups: ["krea"], installed: true },
+    { name: "W4A4", groups: ["krea-w4a4"], installed: true },
+    { name: "Z-Image", groups: ["concepts"], installed: false },
+  ] }));
+  const posted = await mockAsset(page, "mock_w4a4", []);
+  await page.route("**/api/assets", (r) => r.request().method() === "POST" ? r.fulfill({ json: { id: "mock_w4a4" } }) : r.fallback());
+  await page.goto("/#/new");
+  const generator = page.getByRole("combobox", { name: "Reference generator" });
+  const disk = page.getByRole("checkbox", { name: /Stream Krea weights from SSD/ });
+  await expect(generator).toHaveValue("krea");
+  await disk.check();
+  await generator.selectOption("krea-w4a4");
+  await expect(disk).toHaveCount(0);
+  await page.getByLabel("Description", { exact: true }).fill("a polished acorn");
+  await page.getByRole("button", { name: "Generate 4 concepts" }).click();
+  await expect(page).toHaveURL(/020_concepts/);
+  expect(posted[1]).toEqual(["concepts", { generator: "krea", backend: "w4a4" }]);
+  const more = page.getByRole("combobox", { name: "Generate more with" });
+  await expect(more).toHaveValue("krea-w4a4");
+  await expect(disk).toHaveCount(0);
+  await more.selectOption("krea");
+  await disk.check();
+  await page.getByRole("button", { name: "Generate 4 more" }).click();
+  await expect(page).toHaveURL(/030_concepts/);
+  expect(posted[2]).toEqual(["concepts", { generator: "krea", disk: true }]);
+});
+
+test("Krea: W4A4 setup uses the same explicit licence agreement", async ({ page }) => {
+  await page.route("**/api/models", (r) => r.fulfill({ json: [
+    { id: 1, name: "W4A4", groups: ["krea-w4a4"], installed: false, revision: "r", where: "local", partial: false, bytes: 17e9, missing_bytes: 17e9 },
+  ] }));
+  await fakeCard(page, 14.6, []);
+  const installs: object[] = [];
+  await page.route("**/api/models/install", (r) => {
+    installs.push(r.request().postDataJSON());
+    return r.fulfill({ status: 202, json: { job_id: "w4a4-download" } });
+  });
+  await page.goto("/#/setup?cap=krea-w4a4");
+  const card = page.locator("#cap-krea-w4a4");
+  await expect(card).toHaveClass(/target/);
+  const install = card.getByRole("button", { name: "Install", exact: true });
+  await expect(install).toBeDisabled();
+  await card.getByRole("checkbox", { name: /I accept the Krea/ }).check();
+  expect(installs).toEqual([]);
+  await install.click();
+  await expect.poll(() => installs).toEqual([{ group: "krea-w4a4", repair: false, accept_krea_license: true }]);
 });
 
 test("Concepts: ranked display, selecting doesn't run, prep gets the original key; partial prep continues", async ({ page }) => {
@@ -4015,13 +4066,14 @@ test("RGP: Legion profile, optional VecShape to Direct3D, then texture on unwrap
   ]);
   await page.route("**/api/models", (r) => r.fulfill({ json: [] }));
   await page.route("**/api/setup/machine", (r) => r.fulfill({ json: [{ id: "gpu", level: "ok", recommended: "fast", budget_gb: 14.6, too_big: [] }] }));
-  await page.route("**/api/setup/geometry", (r) => r.fulfill({ json: { vecshape: true, resolution: 1024 } }));
+  await page.route("**/api/setup/geometry", (r) => r.fulfill({ json: { vecshape: true, resolution: 1024, version: "1.1", normals: false } }));
   await page.goto("/#/asset/mock_legion?version=020_prep");
   await expect(page.locator("#generate")).toContainText("Fast — Recommended");
   await page.getByRole("button", { name: "Draft · 512" }).click();
   await page.reload();
   await expect(page.getByRole("button", { name: "Draft · 512" })).toHaveAttribute("aria-pressed", "true");
   await page.getByText("VecShape INT8 · optional geometry").click();
+  await expect(page.getByRole("option", { name: "Predicted surface normals" })).toHaveJSProperty("disabled", true);
   await page.getByLabel("Use all views").check();
   await page.getByLabel("Geometry seed").fill("0");
   await page.getByRole("button", { name: "Generate and refine" }).click();
@@ -4033,3 +4085,44 @@ test("RGP: Legion profile, optional VecShape to Direct3D, then texture on unwrap
   expect(posted.map(([s]) => s)).toEqual(["vecshape","direct3d","clean","remesh","uv","trellis2","validate"]);
   expect(posted[5][1]).toEqual({preset: "retexture", texture_size: 2048});
 });
+
+for (const generate of [true, false]) {
+  test(`RGP: normal reference stays separate from ${generate ? "VecShape generation" : "TRELLIS geometry"}`, async ({ page }) => {
+    const id = generate ? "normal_vec" : "normal_trellis";
+    const versions = [
+      { version: "010_prep", step: "prep", parent: null, outputs: { image: "image.png", cameras: "cameras.json" } },
+      ...(!generate ? [{ version: "020_trellis2", step: "trellis2", parent: "010_prep", outputs: { mesh: "hi.glb", ovoxel: "ovoxel.npz" } }] : []),
+    ];
+    const posted = await mockAsset(page, id, versions);
+    const parents: [string, string][] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().includes(`/api/assets/${id}/steps/`)) parents.push([r.url().split("/").at(-1)!, r.postDataJSON().parent]);
+    });
+    await page.route("**/api/models", (r) => r.fulfill({ json: [] }));
+    await page.route("**/api/setup/geometry", (r) => r.fulfill({ json: { vecshape: true, resolution: 1024, version: "1.1", normals: true } }));
+    await page.goto(`/#/asset/${id}?version=${generate ? "010_prep" : "020_trellis2"}`);
+    if (!generate) await tool(page, "Prepare model");
+    await page.getByText(generate ? "VecShape INT8 · optional geometry" : "Refine geometry with Direct3D V3 1.1").click();
+    await page.getByLabel("Use all views").check();
+    await page.getByLabel("Refinement reference").selectOption("normal");
+    await expect(page.getByLabel("Use all views")).toHaveCount(0);
+    await page.getByLabel("Geometry seed").fill("7");
+    await page.getByRole("button", { name: generate ? "Generate and refine" : "Refine geometry", exact: true }).click();
+    await expect(page).toHaveURL(/040_direct3d/);
+    expect(posted).toEqual([
+      ["normal", { seed: 7 }],
+      ...(generate ? [["vecshape", { preset: "int8", seed: 7 }]] : []),
+      ["direct3d", { preset: "balanced", seed: 7, multiview: false, reference: generate ? "020_normal" : "030_normal" }],
+    ]);
+    expect(parents).toEqual([
+      ["normal", "010_prep"],
+      ...(generate ? [["vecshape", "010_prep"]] : []),
+      ["direct3d", generate ? "030_vecshape" : "020_trellis2"],
+    ]);
+    if (!generate) {
+      await page.getByRole("button", { name: "Prepare model", exact: true }).click();
+      await expect(page).toHaveURL(/090_validate/);
+      expect(posted.at(-2)).toEqual(["bake", { texture_size: 2048, source: "auto", normal_map: true, hi_denoise: 2 }]);
+    }
+  });
+}

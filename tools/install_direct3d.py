@@ -19,18 +19,18 @@ ENV = ROOT / ".venv-direct3d"
 VEC_SOURCE = ENV / "src" / "vecshape"
 D3D_SOURCE = ENV / "src" / "direct3d"
 VEC_FOLDER = "VecShape_int8"
-D3D_FOLDER = "Direct3D-V3-INT8"
+D3D_FOLDER = "Direct3D-V3-1.1-INT8"
 DINO2_FOLDER = "dinov2-large"
 DINO3_FOLDER = "dinov3-vith16plus"
 
 VEC_COMMIT = "3afe2c5b9dfb72bb77a5b35ee727d23457c8b9a8"
-D3D_COMMIT = "cf8be0ddb7edfdd92f285934285d8c66df98737a"
+D3D_COMMIT = "93696a41472c4c7495ff37811c0a7f69dcc13282"
 VEC_ID = "MostAadTech/VecShape_int8"
 VEC_REV = "a0fe031d8b21b3f6e87f3127dfb1cee37de39182"
 DINO2_ID = "facebook/dinov2-large"
 DINO2_REV = "47b73eefe95e8d44ec3623f8890bd894b6ea2d6c"
-D3D_ID = "MostAadTech/Direct3D-V3-int8"
-D3D_REV = "4a6ebe991f0ef6370630cf7977763b20a84d39d8"
+D3D_ID = "visualbruno/Direct3D-V3-1.1-int8"
+D3D_REV = "321f36f9e0838047361e90700fea70bb5612e9c2"
 DINO3_ID = "facebook/dinov3-vith16plus-pretrain-lvd1689m"
 DINO3_REV = "c807c9eeea853df70aec4069e6f56b28ddc82acc"
 
@@ -46,9 +46,10 @@ SOURCES = {
         D3D_SOURCE,
         "visualbruno/ComfyUI-Direct3D-V3",
         D3D_COMMIT,
-        "ec638c708c445067e85aa668f2df447c5a68ddf6302baad059215d9d4bff3d0e",
+        "4cc4b2f544ebf3acd51f34fd14b1cd027d30fca735cdd9acf68e7010a70de2fa",
     ),
 }
+SOURCE_STAMP = "EFFIGY_SOURCE.sha256"
 WHEELS = [
     f"wheels/windows/{lib}-0.1.0+torch2.11.cu128-cp313-cp313-win_amd64.whl"
     for lib in ("cudavoxelize", "fillhole_cpp")
@@ -101,6 +102,18 @@ def _unpack(source: bytes, package: str, destination: Path, expected: str) -> No
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
+    (destination / SOURCE_STAMP).write_text(expected + "\n", encoding="ascii")
+
+
+def runtime_ready(package: str) -> bool:
+    """Whether the extracted runtime matches this release's source pin; no imports or downloads."""
+    folder, _, _, expected = SOURCES[package]
+    try:
+        return (folder / SOURCE_STAMP).read_text(encoding="ascii").strip() == expected and (
+            folder / package / "__init__.py"
+        ).is_file()
+    except (OSError, UnicodeError):
+        return False
 
 
 def _install_runtime(packages: list[str]) -> None:
@@ -130,7 +143,13 @@ def _install_runtime(packages: list[str]) -> None:
     # Fail before multi-GB model downloads on driver, architecture or extension errors.
     probe = "import torch, torchvision, pyfqmr, skimage, cv2; "
     if "direct3d" in packages:
-        probe += "import cudavoxelize, fillhole_cpp; "
+        probe += (
+            "import cudavoxelize, fillhole_cpp; import sys; "
+            f"sys.path.insert(0, {str(D3D_SOURCE)!r}); from direct3d import Direct3DV3Pipeline; "
+            "from steps._direct3d_attention import attention_backend; "
+            "assert torch.cuda.is_bf16_supported(), 'Direct3D V3 1.1 needs BF16 support (Ampere or newer)'; "
+            "print('Direct3D attention:', attention_backend('cuda')); "
+        )
     probe += "print('CUDA device:', torch.cuda.get_device_name())"
     subprocess.run([sys.executable, "-c", probe], check=True)
 
@@ -139,16 +158,16 @@ def _install_runtime(packages: list[str]) -> None:
 # downloaded independently. Rerunning for 1536 leaves working 512 / 1024 files in place.
 STAGES = {
     512: (
-        "75c576c50cc15cbd9444670ff1fcc9a3a03dba13",
-        "1c93e246a96b68e764956bfe8284ff439b75a1f82879a4b1ef97f3bc98c87457",
+        "53abfd193874491564b946d153c0f4cab37656d2",
+        "0f707e945634f3ea8515e239924703f24ed7d41198c865e9c7db2d07956f902a",
     ),
     1024: (
-        "6390869d4bc9a7ed035772883bb338078c2e1f14",
-        "8e1964ca007565122dab83b1468d35556735d52954ed933d66dd16d031d5afdd",
+        "62c92d317ab2c0a6475b7c7203e19cecc0779f62",
+        "19165c95d28c61fd9c8e994e7b272c65ed797773ff8498cc001a0cd373219bb7",
     ),
     1536: (
-        "4450aad12a9cfa3fb66e8945c545f676de00ba98",
-        "0dc7e6e594160880e53e40fd2c22f9413d5095afef0ecc6a48697aad88ee0837",
+        "ebeaffd66f91c7bd7bf4b9a36a9e097e89ee7207",
+        "1e9fd111f1900be227e80182f0de1972ff30129324e27b5cd9cad7fb911786f9",
     ),
 }
 
@@ -194,7 +213,8 @@ def _models(package: str, resolution: int):
         )
         files = {
             "config.json": "e955b2d031871e960597bbf21687f8c042ad0a01",
-            "model_index.json": "16239e54b6b8001d7efcd358b7373b26ffb62562",
+            "model_index.json": "14887e8c784c5da89f5c480a783e4b6f18a41438",
+            "LICENSE": "e1faaded6e36b103b1a5c4c7fb55014089df7412",
         }
         for stage, (config, weights) in STAGES.items():
             if stage <= resolution:

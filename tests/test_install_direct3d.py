@@ -72,3 +72,39 @@ def test_source_is_verified_before_install_and_only_library_is_unpacked(tmp_path
     assert (tmp_path / name).read_text() == "from steps import _direct3d_attention as flash_attn\n"
     assert not (tmp_path / "nodes.py").exists()
     assert not (tmp_path / "direct3d/__pycache__").exists()
+    assert (tmp_path / setup.SOURCE_STAMP).read_text().strip() == expected
+
+
+def test_source_marker_rejects_an_old_runtime(tmp_path, monkeypatch):
+    package = tmp_path / "direct3d"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    monkeypatch.setitem(setup.SOURCES, "direct3d", (tmp_path, "repo", "commit", "new-source"))
+    stamp = tmp_path / setup.SOURCE_STAMP
+    assert not setup.runtime_ready("direct3d")
+    stamp.write_text("old-source\n")
+    assert not setup.runtime_ready("direct3d")
+    stamp.write_text("new-source\n")
+    assert setup.runtime_ready("direct3d")
+
+
+def test_11_download_leaves_10_weights_in_place(tmp_path):
+    legacy = tmp_path / "Direct3D-V3-INT8" / "model_index.json"
+    legacy.parent.mkdir()
+    legacy.write_text("legacy")
+    assert setup.D3D_FOLDER != legacy.parent.name
+    assert setup.D3D_ID.endswith("/Direct3D-V3-1.1-int8")
+    requested = list(setup._models("direct3d", 512))
+    assert all(folder != legacy.parent.name for _, _, folder, _ in requested)
+    assert requested[-1][2] == setup.D3D_FOLDER
+    assert "LICENSE" in requested[-1][3]
+    data = b"new-model"
+    files = {"model_index.json": hashlib.sha256(data).hexdigest()}
+
+    def fetch(repo, name, revision, local_dir, force_download):
+        local_dir.mkdir()
+        (local_dir / name).write_bytes(data)
+
+    setup._download(tmp_path, setup.D3D_ID, setup.D3D_REV, setup.D3D_FOLDER, files, fetch)
+    assert legacy.read_text() == "legacy"
+    assert (tmp_path / setup.D3D_FOLDER / "model_index.json").read_bytes() == data

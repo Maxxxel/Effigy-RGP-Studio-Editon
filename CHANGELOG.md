@@ -4,6 +4,27 @@ What changed for people who use Effigy, newest first. Each release's download an
 [releases page](https://github.com/SifuInTheShell/Effigy/releases); what was built and measured, milestone by
 milestone, is in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) §4.
 
+## RGP Legion 7 (2026-12-14)
+
+- Direct3D V3 **1.1 INT8**, with a separately pinned model folder and verified runtime sources. Existing
+  1.0 files are retained. The attention path supports Ampere and falls back to bounded PyTorch SDPA when
+  the optional varlen implementation is unavailable.
+- Optional **Marigold surface-normal references** with the original foreground mask and pixel alignment.
+  The coarse model still uses the original colour image. Refinement records both reference and source
+  provenance, including licences.
+- **Game-prop and character recipes** can refine before clean/simplify/unwrap/bake. Normal-map baking
+  uses the refined high-resolution geometry with less smoothing. Missing optional models are reported
+  before an asset is created; dry runs still work without those models.
+- Optional **Krea 2 Turbo W4A4** using the pinned Windows Nunchaku port in its own Python environment.
+  Text encoding, generation and decoding run sequentially; only CPU embeddings/latents cross stages.
+  Q6 remains the default. W4A4 has its own Setup card, UI selector, CLI/MCP option, model checks and
+  licence consent; it is not included in Setup Everything.
+- `benchmark-legion.bat quality` compares original-image and normal-reference refinement on the same
+  Fast mesh. `benchmark-legion.bat images` also includes W4A4. Optional models absent from the laptop
+  are skipped and the reports retain the exact model/backend and reference used.
+- Research notes and known limits are in [the RGP update report](docs/bench/rgp-2026-12-14.md).
+  Windows/CUDA generation and actual 16 GB peak memory remain unmeasured on the Legion.
+
 ## 0.5.0 (2026-11-17)
 
 Still open on the reference laptop: the finger and animation editor checks (M70 and M69,

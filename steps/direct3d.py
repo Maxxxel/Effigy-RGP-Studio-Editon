@@ -1,4 +1,8 @@
-"""Direct3D V3 INT8 geometry pass on a fresh TRELLIS, Pixal3D or VecShape mesh."""
+"""Direct3D V3 1.1 INT8 geometry pass on a fresh TRELLIS, Pixal3D or VecShape mesh.
+
+Optional reference is a sibling normal version made from this model's prep image.
+It guides only the refinement. The original colour volume remains the source for Bake.
+"""
 
 import json
 import os
@@ -21,6 +25,8 @@ from tools.install_direct3d import (
     DINO3_FOLDER,
     DINO3_ID,
     DINO3_REV,
+    SOURCE_STAMP,
+    SOURCES,
 )
 
 STAGES = (512, 1024, 1536)
@@ -68,6 +74,47 @@ def _inputs(in_dir, multiview):
     return trimesh.load(src / name, force="mesh", process=False), paths
 
 
+def _reference(in_dir, paths, reference, out_dir):
+    """Use a same-view normal prediction and restore the original foreground mask."""
+    if not reference:
+        return paths, {}
+    src = Path(in_dir)
+    folder = src.parent / reference
+    if folder.is_symlink() or folder.resolve().parent != src.parent.resolve():
+        raise StepError("bad_params", "The normal reference must be a version of this asset.")
+    try:
+        meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise StepError(
+            "missing_input", "Generate the normal reference from this prep image."
+        ) from None
+    prep = paths["front"].parent
+    if meta.get("step") != "normal" or meta.get("parent") != prep.name:
+        raise StepError(
+            "bad_params", "The normal reference must use the model's original prep image."
+        )
+    image = folder / "image.png"
+    if not image.is_file() and (folder / "normal.png").is_file():
+        image = folder / "normal.png"
+    if image.is_symlink() or not image.is_file():
+        raise StepError("missing_input", "The normal reference image is missing.")
+    try:
+        with Image.open(paths["front"]) as original, Image.open(image) as normal:
+            if normal.size != original.size:
+                raise StepError(
+                    "bad_params", "The normal reference must keep the original image size."
+                )
+            pixels = normal.convert("RGBA")
+            pixels.putalpha(original.getchannel("A"))
+    except (OSError, ValueError):
+        raise StepError(
+            "bad_params", "The normal reference must contain a readable image."
+        ) from None
+    conditioned = Path(out_dir) / "conditioning.png"
+    pixels.save(conditioned)
+    return {"front": conditioned}, meta
+
+
 def _pipeline(stages):
     root = Path(os.environ.get("EFFIGY_MODELS", Path(__file__).resolve().parents[1] / "models"))
     weights, encoder = root / D3D_FOLDER, root / DINO3_FOLDER
@@ -82,15 +129,27 @@ def _pipeline(stages):
                 "missing_input",
                 f"Missing {path.name}. Run install-direct3d.bat --resolution {stages[-1]}.",
             )
+    try:
+        installed = (D3D_SOURCE / SOURCE_STAMP).read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        installed = ""
+    if installed != SOURCES["direct3d"][3]:
+        raise StepError(
+            "missing_input",
+            "Update the Direct3D 1.1 runtime with install-direct3d.bat --only direct3d.",
+        )
     sys.path.insert(0, str(D3D_SOURCE))
     import torch
     from direct3d import Direct3DV3Pipeline
 
     if not torch.cuda.is_available() or torch.version.hip:
         raise StepError("failed", "Direct3D V3 requires an NVIDIA CUDA GPU.")
+    if not torch.cuda.is_bf16_supported():
+        raise StepError("failed", "Direct3D V3 1.1 requires BF16 support on the selected GPU.")
     return Direct3DV3Pipeline.from_pretrained(
         str(weights),
         image_encoder=str(encoder.resolve()),
+        torch_dtype=torch.bfloat16,
         stages=stages,
         offload="disk",
         local_files_only=True,
@@ -119,6 +178,7 @@ def run(op, in_dir, out_dir, params):
     faces = params.get("target_faces", 200000)
     seed = params.get("seed", random.getrandbits(32))
     multiview = params.get("multiview", False)
+    reference = params.get("reference")
     if (
         op not in ("run", "refine")
         or not all(type(v) is int for v in (res, steps, tokens, faces, seed))
@@ -128,21 +188,31 @@ def run(op, in_dir, out_dir, params):
         or not 10000 <= faces <= 2000000
         or not 0 <= seed < 2**32
         or type(multiview) is not bool
+        or (
+            reference is not None
+            and (
+                not isinstance(reference, str)
+                or not re.fullmatch(r"[0-9]+_normal", reference)
+                or multiview
+            )
+        )
     ):
         raise StepError(
             "bad_params",
-            "Use a Direct3D preset, a boolean multiview flag and an unsigned 32-bit seed.",
+            "Use a Direct3D preset, a boolean multiview flag and an unsigned 32-bit seed. "
+            "A normal reference must be a sibling normal version used with a single view.",
         )
     coarse, paths = _inputs(in_dir, multiview)
+    paths, reference_meta = _reference(in_dir, paths, reference, out_dir)
     lo, hi = _bounds(coarse)
     stages = STAGES[: STAGES.index(res) + 1]
-    progress(0.03, "Loading Direct3D V3 INT8")
+    progress(0.03, "Loading Direct3D V3 1.1 INT8")
     pipe = _pipeline(stages)
 
     def advance(stage, done, total):
         progress(
             0.05 + 0.85 * (stages.index(stage) + done / total) / len(stages),
-            f"Direct3D V3 · {stage}³ · {done}/{total}",
+            f"Direct3D V3 1.1 · {stage}³ · {done}/{total}",
         )
 
     mesh = pipe(
@@ -168,6 +238,8 @@ def run(op, in_dir, out_dir, params):
     vertices = mesh.vertices * scale + shift
     write_glb(Path(out_dir) / "mesh.glb", vertices, mesh.faces)
     outputs = {"mesh": "mesh.glb"}
+    if reference:
+        outputs["conditioning"] = "conditioning.png"
     if (Path(in_dir) / "ovoxel.npz").is_file():
         # Bake's high-poly normal source, in the same space as the new GLB.
         mesh.vertices = vertices
@@ -179,17 +251,32 @@ def run(op, in_dir, out_dir, params):
         "seed": seed,
         "steps": steps,
         "views": list(paths),
+        "model_version": "1.1",
+        "reference_mode": "normal" if reference else "image",
+        "reference_version": reference,
         "seconds": round(time.monotonic() - start, 2),
     }
     if "torch" in sys.modules:
         import torch
 
+        from steps._direct3d_attention import attention_backend
+
         metrics["peak_vram_gb"] = round(torch.cuda.max_memory_allocated() / 2**30, 2)
+        metrics["attention_backend"] = attention_backend("cuda")
     return {
         "outputs": outputs,
         "metrics": metrics,
-        "models": [{"id": D3D_ID, "revision": D3D_REV}, {"id": DINO3_ID, "revision": DINO3_REV}],
-        "licenses": ["visualbruno/ComfyUI-Direct3D-V3", D3D_ID, DINO3_ID],
+        "models": [
+            {"id": D3D_ID, "revision": D3D_REV},
+            {"id": DINO3_ID, "revision": DINO3_REV},
+            *reference_meta.get("models", []),
+        ],
+        "licenses": list(
+            dict.fromkeys(
+                ["visualbruno/ComfyUI-Direct3D-V3", D3D_ID, DINO3_ID]
+                + reference_meta.get("licenses", [])
+            )
+        ),
     }
 
 

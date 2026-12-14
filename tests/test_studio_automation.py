@@ -6,6 +6,7 @@ import sys
 import wave
 
 import anyio
+import pytest
 from fastapi.testclient import TestClient
 
 from server import jobs, library, pipelines
@@ -64,6 +65,46 @@ def test_plan_and_reject_before_creating_asset(tmp_path, monkeypatch):
             assert (
                 client.post("/api/pipelines", json=invalid | {"name": "Feather"}).status_code == 400
             )
+        assert library.list_assets() == []
+
+
+@pytest.mark.parametrize(
+    ("body", "ready", "message"),
+    [
+        (
+            {
+                "recipe": "game-prop",
+                "options": {"prompt": "tree", "refine": "balanced", "conditioning": "normal"},
+            },
+            {"resolution": 1024, "normals": False},
+            "Install Surface normals for Direct3D",
+        ),
+        (
+            {"recipe": "game-prop", "options": {"prompt": "tree", "refine": "detail"}},
+            {"resolution": 512, "normals": True},
+            "install-direct3d.bat --only direct3d --resolution 1024",
+        ),
+        (
+            {"steps": [{"step": "direct3d", "params": {"resolution": 1536}}]},
+            {"resolution": 1024, "normals": True},
+            "install-direct3d.bat --only direct3d --resolution 1536",
+        ),
+    ],
+)
+def test_missing_refinement_models_fail_before_creating_asset(
+    body, ready, message, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("EFFIGY_LIBRARY", str(tmp_path))
+    body = body | {"name": "Tree"}
+    with TestClient(app) as client:
+        monkeypatch.setattr("server.app.geometry", lambda: pytest.fail("Dry runs need no models"))
+        plan = client.post("/api/pipelines", json=body | {"dry_run": True})
+        assert plan.status_code == 200 and plan.json()["status"] == "planned"
+        monkeypatch.setattr("server.app.geometry", lambda: ready)
+        response = client.post("/api/pipelines", json=body)
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "missing_input"
+        assert message in response.json()["error"]["message"]
         assert library.list_assets() == []
 
 

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from server import jobs, settings
 from server.library import ApiError
-from tools import install_sfx
+from tools import install_krea_w4a4, install_sfx
 from tools.download_models import FILES, MANIFEST, PINNED, key
 
 MANIFEST_ROWS: dict[str, dict[str, list]] = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -117,6 +117,8 @@ def listing() -> list[dict]:
         installed = not st["bad"] if e["key"] in MANIFEST_ROWS else bool(files)
         if installed and "sfx" in e["groups"]:
             installed = install_sfx.ready()
+        if installed and e["groups"] == ["krea-w4a4"]:
+            installed = install_krea_w4a4.ready()
         out.append(
             {
                 "id": i,

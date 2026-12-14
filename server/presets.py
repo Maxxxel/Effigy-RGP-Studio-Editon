@@ -53,6 +53,7 @@ PRESETS = {
         "retexture": {"op": "texture", "resolution": 1024, "steps": 12, "texture_size": 2048},
     },
     "vecshape": {"int8": {"steps": 30}},
+    "normal": {"balanced": {"steps": 4, "resolution": 768}},
     "direct3d": {
         "preview": {"resolution": 512, "steps": 4, "max_tokens": 32_768, "target_faces": 50_000},
         "balanced": {"resolution": 1024, "steps": 8, "max_tokens": 75_000, "target_faces": 200_000},
@@ -68,6 +69,7 @@ GENERATE = [name for name, p in PRESETS["trellis2"].items() if p["op"] == "gener
 GROUP_NEED = {
     "refine-full": ("refine", {"tile": "full"}),
     "krea": ("concepts", {"generator": "krea"}),
+    "krea-w4a4": ("concepts", {"generator": "krea", "backend": "w4a4"}),
 }
 # M46b: the card the app is built for (the RTX 5080 Laptop, 15.92 GB): a setting it cannot run is an extra for bigger
 # cards, never a warning (server/machine.check)
@@ -216,6 +218,8 @@ def need_gb(step: str, params: dict) -> float | None:
         return 4.0  # planning allowance for short Stable Audio 3 Small-SFX clips
     if step == "vecshape":
         return 8.0
+    if step == "normal":
+        return 4.0  # estimated with module CPU offload, one 768px image
     if step == "direct3d":
         res = params.get("resolution", 1024)
         return 6.0 if res == 512 else 10.0 if res == 1024 else 14.0

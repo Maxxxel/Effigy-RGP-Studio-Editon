@@ -133,6 +133,8 @@
 - {name: facebook/dinov2-large, kind: weights, license: Apache-2.0, commercial: true}
 - {name: visualbruno/ComfyUI-Direct3D-V3, kind: code, license: MIT, commercial: true, flag: "Pinned model library and CUDA extensions. Uses PyTorch attention."}
 - {name: MostAadTech/Direct3D-V3-int8, kind: weights, license: MIT, commercial: true}
+- {name: visualbruno/Direct3D-V3-1.1-int8, kind: weights, license: MIT, commercial: true, flag: "INT8 redistribution of DreamTech Direct3D-V3 1.1. DINOv3 encoder has its own license."}
+- {name: prs-eth/marigold-normals-v1-1, kind: weights, license: CreativeML Open RAIL++-M, commercial: true, flag: "Optional screen-space surface normal prediction. Subject to the model's use restrictions. https://huggingface.co/prs-eth/marigold-normals-v1-1"}
 - {name: facebook/dinov3-vith16plus-pretrain-lvd1689m, kind: weights, license: DINOv3 License, commercial: true, attribution: "Built with DINOv3"}
 - {name: pyfqmr, kind: code, license: MIT, commercial: true}
 - {name: scikit-image, kind: code, license: BSD-3-Clause, commercial: true}
@@ -142,6 +144,9 @@
 # RGP local concept generator, downloaded separately after licence acceptance.
 - {name: krea/Krea-2-Turbo, kind: weights, license: Krea 2 Community License, commercial: true, flag: "Conditional on less than USD 1M in trailing 12-month total revenue including affiliates, or separate licensing. Review prompts and outputs. https://www.krea.ai/krea-2-licensing"}
 - {name: realrebelai/KREA-2_GGUFs, kind: weights, license: Krea 2 Community License, commercial: true, flag: "Third-party Q6_K quantization of Krea 2 Turbo. Same revenue and content conditions as Krea 2."}
+- {name: felipesztutman/Krea-2-Turbo-W4A4-Nunchaku, kind: weights, license: Krea 2 Community License, commercial: true, flag: "Optional SVDQuant INT4 weights. Same Krea license conditions as the original model."}
+- {name: sztlink/krea2-nunchaku, kind: code, license: MIT, commercial: true}
+- {name: nunchux-ai/nunchaku, kind: code, license: Apache-2.0, commercial: true}
 - {name: Qwen/Qwen3-VL-4B-Instruct-GGUF, kind: weights, license: Apache-2.0, commercial: true, flag: "Q4_K_M text encoder for Krea 2."}
 - {name: Comfy-Org/Wan-2.1, kind: weights, license: Apache-2.0, commercial: true, flag: "Wan 2.1 VAE only."}
 - {name: leejet/stable-diffusion.cpp, kind: tool, license: MIT, commercial: true, flag: "Pinned local sd-cli.exe. Separate CUDA runtime subject to NVIDIA licence. No binaries in the Effigy distribution."}

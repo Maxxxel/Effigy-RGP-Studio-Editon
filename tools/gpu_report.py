@@ -40,10 +40,17 @@ PROBES = [
         "reference",
         "brief",
         {"prompt": "A small weathered oak barrel with iron hoops", "category": "prop"},
-        "krea",
+        "krea krea-w4a4 concepts",
         None,
     ),
     ("krea", "concepts", {"generator": "krea", "n": 1, "seed": SEED}, "krea", "reference"),
+    (
+        "krea-w4a4",
+        "concepts",
+        {"generator": "krea", "backend": "w4a4", "n": 1, "seed": SEED},
+        "krea-w4a4",
+        "reference",
+    ),
     (
         "krea-ssd",
         "concepts",
@@ -61,7 +68,15 @@ PROBES = [
         "direct3d",
         PRESETS["direct3d"]["balanced"] | {"seed": SEED},
         "direct3d",
-        "vecshape",
+        "fast",
+    ),
+    ("normal", "normal", PRESETS["normal"]["balanced"] | {"seed": SEED}, "normals", "prep"),
+    (
+        "direct3d-normal",
+        "direct3d",
+        PRESETS["direct3d"]["balanced"] | {"seed": SEED},
+        "direct3d",
+        "fast",
     ),
     ("fast-1536", "trellis2", FAST | {"pipeline_type": "1536_cascade"}, "fast", "prep"),
     ("clean", "clean", {}, None, "fast"),
@@ -186,7 +201,22 @@ def probe(
     api: str, asset: str, versions: dict, have: set, spec: tuple, budget: float | None
 ) -> dict:
     name, step, params, groups, on = spec
+    params = dict(params)
+    if name in ("direct3d", "direct3d-normal"):
+        on = next((v for v in ("fast", "vecshape", "draft") if v in versions), "fast")
+        if name == "direct3d-normal":
+            if "normal" not in versions:
+                return {
+                    "name": name,
+                    "step": step,
+                    "params": params,
+                    "status": "skipped",
+                    "message": "needs normal",
+                }
+            params["reference"] = versions["normal"]
     row = {"name": name, "step": step, "params": params}
+    if on:
+        row["input_probe"] = on
     if groups and not have & set(groups.split()):
         return row | {"status": "skipped", "message": f"not downloaded: {groups}"}
     if (need := NEED.get(name)) and (budget or 0) < need:
@@ -227,6 +257,13 @@ def probe(
                     "seconds_mesh_uv",
                     "seconds_bake_save",
                     "seconds_preview",
+                    "seconds_encode",
+                    "seconds_decode",
+                    "peak_ram_gb",
+                    "attention_backend",
+                    "reference_version",
+                    "model_version",
+                    "backend",
                 )
                 if k in m
             },
@@ -274,14 +311,14 @@ def report(api: str, out: Path | None, only: set[str] | None, keep: bool) -> tup
     slug = re.sub(r"\W+", "-", rep["gpu"] or "gpu").strip("-").lower()
     out = out or Path(f"gpu-report-{slug}-{time.strftime('%Y%m%d-%H%M')}.json")
     have = installed(api)
-    if only and only.intersection({"vecshape", "direct3d"}):
+    if only and only.intersection({"vecshape", "direct3d", "direct3d-normal"}):
         optional = call(api, "GET", "/api/setup/geometry")
         if optional["vecshape"]:
             have.add("vecshape")
         if optional["resolution"] >= 1024:
             have.add("direct3d")
-    if only and "reference" in only and "krea" not in have:
-        raise SystemExit("Install Krea 2 Turbo in Setup before running the image benchmark.")
+    if only and "reference" in only and not {"krea", "krea-w4a4", "concepts"} & have:
+        raise SystemExit("Install an image generator in Setup before running the image benchmark.")
     asset = call(api, "POST", "/api/assets", {"name": "gpu report"})["id"]
     try:
         up = call(api, "PUT", f"/api/assets/{asset}/upload/{IMAGE.name}", raw=IMAGE.read_bytes())
@@ -291,8 +328,11 @@ def report(api: str, out: Path | None, only: set[str] | None, keep: bool) -> tup
                 "draft",
                 "vecshape",
                 "direct3d",
+                "direct3d-normal",
+                "normal",
                 "reference",
                 "krea",
+                "krea-w4a4",
                 "zimage",
                 "krea-ssd",
             }:

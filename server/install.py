@@ -17,7 +17,7 @@ from pathlib import Path
 
 from server import gpu_amd, jobs, models, settings
 from server.library import ApiError
-from tools import install_krea, install_sfx
+from tools import install_krea, install_krea_w4a4, install_sfx
 
 ROOT = Path(__file__).resolve().parents[1]
 # the environment each model group's step runs in; every other group's runs in .venv-ml
@@ -71,7 +71,7 @@ PRESETS = [
         "everything",
         "Everything",
         "Core tools, the Fast 3D model, four-view model and Parts. Install Krea and sound effects separately.",
-        sorted(models.GROUPS - {"krea", "sfx"}),
+        sorted(models.GROUPS - {"krea", "krea-w4a4", "sfx", "normals"}),
     ),
 ]
 _turn = threading.Lock()  # one install at a time; the others wait, queued
@@ -184,7 +184,7 @@ def install(group: str, repair: bool = False) -> jobs.Job:
         raise ApiError(
             404, "not_found", f"no model group {group!r} (one of {sorted(models.GROUPS)})"
         )
-    if group == "krea" and (os.name != "nt" or gpu_amd.active()):
+    if group in ("krea", "krea-w4a4") and (os.name != "nt" or gpu_amd.active()):
         raise ApiError(
             409, "unsupported", "Krea 2 Turbo in this build needs Windows x64 and an NVIDIA GPU."
         )
@@ -212,15 +212,23 @@ def install(group: str, repair: bool = False) -> jobs.Job:
         if "krea" in queued and not (models.root() / install_krea.RUNTIME_DIR).is_dir():
             need += install_krea.RUNTIME_BYTES
         drive = _drive(models.root())
-        if "sfx" in queued and not jobs.venv_python(".venv-sfx").is_file():
+        runtime_bytes = sum(
+            helper.RUNTIME_BYTES
+            for name, env, helper in (
+                ("sfx", ".venv-sfx", install_sfx),
+                ("krea-w4a4", ".venv-krea-w4a4", install_krea_w4a4),
+            )
+            if name in queued and not jobs.venv_python(env).is_file()
+        )
+        if runtime_bytes:
             app_drive = _drive(ROOT)
             if drive == app_drive:
-                need += install_sfx.RUNTIME_BYTES
-            elif shutil.disk_usage(app_drive).free < install_sfx.RUNTIME_BYTES + 2**30:
+                need += runtime_bytes
+            elif shutil.disk_usage(app_drive).free < runtime_bytes + 2**30:
                 raise ApiError(
                     507,
                     "no_space",
-                    f"Allow {install_sfx.RUNTIME_BYTES / 1e9 + 1.1:.1f} GB on {app_drive} for the sound environment.",
+                    f"Allow {runtime_bytes / 1e9 + 1.1:.1f} GB on {app_drive} for the optional environments.",
                 )
         free = shutil.disk_usage(drive).free
         if need and free < need + 2**30:
@@ -267,6 +275,10 @@ def _work(job: jobs.Job) -> None:
                 _say(job, None, "Setting up the local Stable Audio 3 environment")
                 with _gpu(job):
                     install_sfx.ensure_runtime(jobs.uv(), repair=repair)
+            if group == "krea-w4a4":
+                _say(job, None, "Setting up the isolated Krea W4A4 environment")
+                with _gpu(job):
+                    install_krea_w4a4.ensure_runtime(jobs.uv(), models.root(), repair=repair)
             end = "done", None
         except _Failed as e:
             end = "failed", {"code": e.code, "message": str(e)}
@@ -458,7 +470,7 @@ def _download(job: jobs.Job, group: str) -> None:
     counter.start()
     try:
         cmd = [jobs._python("download_models"), "-m", "tools.download_models", group]
-        if group == "krea":
+        if group in ("krea", "krea-w4a4"):
             cmd.append("--accept-krea-license")
         rc, lines = _cmd(job, cmd)
     finally:

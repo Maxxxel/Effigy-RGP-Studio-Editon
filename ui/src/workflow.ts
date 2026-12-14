@@ -138,6 +138,7 @@ const STEPS: Record<string, string> = {
   prep: "Cut-out reference",
   vecshape: "VecShape mesh",
   direct3d: "Direct3D V3 mesh",
+  normal: "Aligned surface normals",
   canon: "Re-posed reference",
   transform: "Moved model",
   blender: "Blender edit",

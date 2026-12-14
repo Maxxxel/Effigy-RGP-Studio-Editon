@@ -24,13 +24,29 @@ import urllib.request
 from pathlib import Path
 
 from server.settings import models_root
-from tools import install_krea
+from tools import install_krea, install_krea_w4a4
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = models_root()  # EFFIGY_MODELS, else the folder chosen in the app (M35c)
 os.environ.setdefault("HF_HUB_CACHE", str(MODELS / "hub"))
 # (groups, repo, revision, local folder or None = HF cache, snapshot_download filters)
 PINNED = [
+    (
+        "normals",
+        "prs-eth/marigold-normals-v1-1",
+        "09cfdd258cb281fa006cf1afcd2284376d16687d",
+        "marigold-normals-v1-1",
+        {
+            "allow_patterns": [
+                "model_index.json",
+                "README.md",
+                "*/config.json",
+                "scheduler/*.json",
+                "tokenizer/*",
+                "*.fp16.safetensors",
+            ]
+        },
+    ),
     (
         "sfx",
         "stabilityai/stable-audio-3-small-sfx",
@@ -99,7 +115,7 @@ PINNED = [
         {"allow_patterns": ["geosam2.pt", "README.md"]},
     ),
     (
-        "fast faithful krea",
+        "fast faithful krea krea-w4a4",
         "ZhengPeng7/BiRefNet",
         "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4",
         None,
@@ -348,7 +364,9 @@ FILES += [
 
 # Listed individually so Setup can share, repair and remove files as usual.
 PINNED.extend(install_krea.PINNED)
+PINNED.extend(install_krea_w4a4.PINNED)
 FILES.extend(install_krea.FILES)
+FILES.extend(install_krea_w4a4.FILES)
 MANIFEST = Path(__file__).with_name("models_manifest.json")
 
 
@@ -424,12 +442,12 @@ def main(groups: list[str]) -> int:
     from huggingface_hub.errors import GatedRepoError
 
     # The Krea licence requires an explicit choice. Never include it in bulk downloads.
-    if "krea" in groups and "--accept-krea-license" not in groups:
+    if {"krea", "krea-w4a4"} & set(groups) and "--accept-krea-license" not in groups:
         print("Read https://www.krea.ai/krea-2-licensing and add --accept-krea-license to agree.")
         return 2
     failed = []
     for group, repo, revision, folder, filters in PINNED:
-        if group in ("krea", "sfx") and group not in groups:
+        if group in ("krea", "krea-w4a4", "sfx", "normals") and group not in groups:
             continue
         if groups and not set(group.split()) & set(groups):
             continue
@@ -447,7 +465,7 @@ def main(groups: list[str]) -> int:
             )
             failed.append(repo)
     for group, url, sha256, path in FILES:
-        if group in groups or (not groups and group != "krea"):
+        if group in groups or (not groups and group not in ("krea", "krea-w4a4")):
             print(f"{url} -> {MODELS / path}", flush=True)
             fetch(url, sha256, MODELS / path)
     return 1 if failed else 0

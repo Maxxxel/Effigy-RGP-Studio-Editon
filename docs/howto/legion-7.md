@@ -50,11 +50,11 @@ Bei einer RTX 3080 Laptop mit 16 GB VRAM und 32 GB RAM empfiehlt Effigy automati
 | Silhouette und Proportionen prüfen | Draft | 512, 8 Schritte, 1K-Textur, Ziel 50.000 Dreiecke |
 | Ausgewählten Entwurf neu berechnen | Fast | 1024-Kaskade, 12 Schritte, 2K-Textur |
 | Eine alternative Grundform testen | VecShape INT8 | 30 Schritte, zunächst ohne Textur |
-| Form vor der Spielaufbereitung verfeinern | Direct3D V3 Balanced | 1024, 8 Schritte je Stufe |
+| Form vor der Spielaufbereitung verfeinern | Direct3D V3 1.1 Balanced | 1024, 8 Schritte je Stufe |
 
 Nutze für mehrere Entwürfe nacheinander dasselbe Profil. So kann der TRELLIS-Worker geladen bleiben. Beim Wechsel zwischen Draft, Fast und Texturierung gibt Effigy den alten Prozess frei. Draft überspringt zwei 1024er-Gewichtsdateien beim Laden. Der Fast-Download enthält sie weiterhin. Ein Wechsel von Draft zu Fast erzeugt eine neue Variante aus dem Referenzbild. Auch bei gleichem Seed kann sich die Form ändern.
 
-## Optionale Geometrie-Werkzeuge
+## Direct3D 1.1 und optionale Geometrie-Werkzeuge
 
 Starte einmal **install-direct3d.bat** im Effigy-Ordner, wenn du beide Werkzeuge nutzen möchtest. Sie teilen sich eine eigene Python-3.13-Umgebung. ComfyUI und ein separater Node-Editor entfallen. Für Direct3D V3 braucht dein Konto Zugriff auf [DINOv3 ViT-H+](https://huggingface.co/facebook/dinov3-vith16plus-pretrain-lvd1689m). Bei ausstehender Freigabe kannst du VecShape bereits verwenden. Nach der Freigabe den Installer erneut starten und Effigy neu öffnen.
 
@@ -69,7 +69,7 @@ Alternativ kannst du im Effigy-Ordner in PowerShell nur den gewünschten Teil in
 Der Installer prüft die Quelldateien und Modellgewichte beim Herunterladen. Die zusätzliche Stufe 1536 ist experimentell und wird nur mit `--resolution 1536` geladen. Der verfügbare Speicher wird vor jedem Lauf geprüft. Die Budgets der optionalen Modelle sind Schätzwerte. Bei Speicherknappheit zuerst **Preview** mit 512 und nur der Vorderansicht verwenden.
 
 1. Bild hochladen und Hintergrund entfernen. Für mehrere Ansichten zuerst das Ansichtsblatt aufbereiten, mit der Vorderansicht an erster Stelle.
-2. Unter **Generate 3D → VecShape INT8 · optional geometry** die gewünschte Direct3D-Stufe oder **Off** wählen. Mit **Generate and refine** speichert Effigy zwei getrennte Versionen. Alternativ bei einem frisch erzeugten TRELLIS- oder Pixal3D-Modell **Refine geometry with Direct3D V3** wählen. Die Verfeinerung gehört vor die UVs und das Rigging.
+2. Unter **Generate 3D → VecShape INT8 · optional geometry** die gewünschte Direct3D-Stufe oder **Off** wählen. Mit **Generate and refine** speichert Effigy zwei getrennte Versionen. Alternativ bei einem frisch erzeugten TRELLIS- oder Pixal3D-Modell **Refine geometry with Direct3D V3 1.1** wählen. Die Verfeinerung gehört vor die UVs und das Rigging.
 3. Mit **Prepare model** die Geometrie für das Spiel vereinfachen und UVs erstellen. Für VecShape bei installiertem Fast **Generate PBR textures with TRELLIS.2** aktivieren. Bei TRELLIS-Ausgaben kann Bake das ursprüngliche Farbvolumen nutzen. Nach starken Formänderungen die Textur an dünnen Stellen kontrollieren.
 4. Bei einer Figur anschließend im Bereich **Character** Skelett, Hautgewichte und Bewegungen prüfen. Vor dem Export auf Verformungen an Schultern, Knien und Fingern achten.
 
@@ -77,15 +77,30 @@ Der Installer prüft die Quelldateien und Modellgewichte beim Herunterladen. Die
 
 Lass Effigy nach der Fast-Installation geöffnet und starte **benchmark-legion.bat** bei leerer Warteschlange. Verwende Netzbetrieb und schließe andere GPU-intensive Anwendungen. Der Test legt ein temporäres Asset mit dem mitgelieferten Fassbild an, verwendet Seed 7 und schreibt **gpu-report-…json** in den Effigy-Ordner. Der Doppelklick verschickt den Bericht nicht.
 
-Vergleiche `seconds` und `gpu_peak_gb` bei gleichem Ausgangszustand. Ein erster Durchlauf kann Modellladezeiten enthalten. Draft und Fast liefern direkt Texturen. VecShape erzeugt die Form, der Direct3D-Test misst nur die anschließende Verfeinerung. Er setzt ein erfolgreiches VecShape-Ergebnis und die 1024er-Stufe voraus. Fehlende Modelle erscheinen als `skipped`.
+Vergleiche `seconds` und `gpu_peak_gb` bei gleichem Ausgangszustand. Ein erster Durchlauf kann Modellladezeiten enthalten. Draft und Fast liefern direkt Texturen. VecShape erzeugt die Form, der Direct3D-Test misst nur die anschließende Verfeinerung. Er verwendet bevorzugt das Fast-Ergebnis und benötigt die 1024er-Stufe. Ohne Fast kann er ein im selben Test entstandenes VecShape- oder Draft-Ergebnis verwenden. Fehlende Modelle erscheinen als `skipped`.
 
 Die Windows-CUDA-Ausführung mit vollständigen Gewichten und die tatsächliche Laufzeit auf diesem Laptop sind noch zu erproben.
+
+
+## Aktualisierung vom 14. Dezember 2026
+
+**Direct3D 1.1 INT8** verwendet die neu trainierten Geometriestufen in einem eigenen Modellordner. Wiederhole nach dem Update `install-direct3d.bat --only direct3d`. Alte Gewichte bleiben erhalten. Die Stufen 512 und 1024 belegen zusammen rund 3,43 GB. Der bereits vorhandene DINOv3 ViT-H+ kann weiterverwendet werden. Auch der Modellcode wird auf einen geprüften Stand aktualisiert. Die Windows-Laufzeit verwendet BF16 für die Berechnung und INT8 für die quantisierten Gewichte.
+
+**Surface normals for Direct3D** ist eine optionale Setup-Gruppe mit rund 2,58 GB Download. Sie nutzt Marigold Normals 1.1 mit vier Schritten und einer Arbeitsauflösung bis 768 Pixel. Die Ausgabe behält Größe und Transparenz der Originalvorlage. Wähle bei der Verfeinerung **Predicted surface normals**. Diese Variante unterstützt zunächst eine Vorderansicht. Mehransicht verwendet weiterhin die ursprünglichen Farbreferenzen. Vorlagen mit wenig Forminformation können trotz dieser Hilfe zusätzliche Kontrolle benötigen.
+
+**Details für das Spiel** werden aus der verfeinerten Oberfläche auf das vereinfachte Modell gebacken. Die Farbinformationen bleiben an das ursprüngliche TRELLIS-/Pixal3D-Ergebnis gebunden. Die verfeinerten Rezepte verwenden `hi_denoise: 2` für eine leichte Glättung der hochauflösenden Normalen. Bei `conditioning: "image"` kannst du die neue Geometrie auch direkt aus der ursprünglichen Farbvorlage erzeugen.
+
+**Krea 2 Turbo W4A4** ist ein zusätzlicher, optionaler Nunchaku-Modus für Windows mit NVIDIA-GPU. Der ursprüngliche Q6-Modus bleibt verfügbar und voreingestellt. Der zusätzliche Download umfasst ungefähr 17,37 GB Modelle sowie eine eigene Python-Umgebung. Der Textencoder, der quantisierte Transformer und der VAE-Decoder werden nacheinander geladen. W4A4 unterstützt das Q6-SSD-Streaming nicht. Seine Laufzeit und Bildqualität auf deinem Legion 7 sind noch zu vergleichen.
+
+Für einen Vergleich von Direct3D mit Farb- und Normalenreferenz starte bei laufendem Effigy `benchmark-legion.bat quality`. Beide Verfeinerungen erhalten dasselbe Fast-Modell und denselben Seed. Die Bilder und Modelle bleiben im Asset **gpu report**, die Messdaten stehen in der erzeugten JSON-Datei. Der Modus `benchmark-legion.bat images` vergleicht die installierten Bildgeneratoren.
+
+Der [Recherche- und Prüfbericht](../bench/rgp-2026-12-14.md) trennt integrierte Funktionen, externe Messungen und noch ungeprüfte Hardwareausführung.
 
 ## Technikcheck vom 12. Dezember 2026
 
 **Was passt auf 16 GB VRAM?** Die Dateigröße eines Gewichts ist kein Spitzenwert für den Grafikspeicher. [Strata](https://www.stratat.com/de/releases/v0.2.20) verteilt für bestimmte Sprachmodelle die jeweils aktiven Experten auf GPU, CPU, RAM und SSD. Ein dichtes Diffusionsmodell benötigt bei jedem Entrauschungsschritt erneut viele Gewichte. Deshalb priorisiert Effigy das Auslagern ganzer Stufen. TRELLIS.2 und Pixal3D laden bereits stufenweise auf die GPU. Der neue SSD-Schalter betrifft Krea. Wenn große Zwischenwerte beim Decodieren den Speicher füllen, helfen je nach Modell [Kacheln und kleinere Batches](https://huggingface.co/docs/diffusers/optimization/memory) oder bei der Geometrie eine kleinere Auflösung. Beginne für 3D mit Draft 512.
 
-**Was bringt SVDQuant?** Für Krea 2 Turbo existiert eine [W4A4-Version mit Nunchaku](https://huggingface.co/felipesztutman/Krea-2-Turbo-W4A4-Nunchaku). Ihr [Transformer](https://huggingface.co/felipesztutman/Krea-2-Turbo-W4A4-Nunchaku/tree/main) belegt 7,97 GB. Der Anbieter hat die Laufzeit unter Windows 11 auf einer RTX 3090 mit derselben Ampere-Rechnergeneration erprobt. Ein Messwert für die 3080 Laptop fehlt. Der Pfad benötigt passende Gewichte und [spezielle Rechenkerne](https://github.com/sztlink/krea2-nunchaku). Diese Version liefert Q6_K aus. W4A4 ist ein Kandidat für einen getrennten Qualitätsvergleich.
+**Was bringt SVDQuant?** Für Krea 2 Turbo existiert eine [W4A4-Version mit Nunchaku](https://huggingface.co/felipesztutman/Krea-2-Turbo-W4A4-Nunchaku). Ihr [Transformer](https://huggingface.co/felipesztutman/Krea-2-Turbo-W4A4-Nunchaku/tree/main) belegt 7,97 GB. Der Anbieter hat die Laufzeit unter Windows 11 auf einer RTX 3090 mit derselben Ampere-Rechnergeneration erprobt. Ein Messwert für die 3080 Laptop fehlt. Der Pfad benötigt passende Gewichte und [spezielle Rechenkerne](https://github.com/sztlink/krea2-nunchaku). Q6_K bleibt die Voreinstellung. W4A4 ist jetzt eine zusätzliche Setup-Option für einen Vergleich auf dem Legion 7.
 
 **Welcher Teil der 3D-Pipeline dauert am längsten?** Das Paper [Sprint3D](https://arxiv.org/abs/2611.16701) fand in der öffentlichen Pixal3D-Pipeline auf einer H200 rund 85 % der Laufzeit in der Mesh-Nachbearbeitung, insbesondere den UVs. Effigy hat einen eigenen Exportpfad. Der lokale GPU-Bericht trennt deshalb Volumendaten, Mesh und UVs, Texturberechnung und Speichern sowie Vorschau. Bei hohem Anteil von `seconds_mesh_uv` zuerst die Dreieckszahl testen. Bei hohem `seconds_sample` Auflösung und Abtastschritte vergleichen.
 

@@ -335,7 +335,7 @@ def _key(job: Job) -> tuple:
     switch of model happens in a fresh process: swapping in place peaked at 21 GB of host RAM (the freed
     model's heap stays with the process) and left the 32 GB laptop paging."""
     if job.step == "concepts" and job.params.get("generator") == "krea":
-        return "concepts", "krea"  # release Z-Image before loading a separate CUDA runtime
+        return "concepts", "krea-w4a4" if job.params.get("backend") == "w4a4" else "krea"
     model = presets.variant(job.step, job.params)
     if job.step == "trellis2":
         if job.params.get("op") == "texture":
@@ -604,14 +604,15 @@ def _preflight(job: Job) -> dict | None:
     job.budget = presets.budget_gb(total, free)  # this run's cap: what other programs leave now
     if refused := _refusal(job.step, job.params, need, total, free):
         return refused
-    if (not _resident(job) or _key(job) == ("concepts", "krea")) and (
-        ram := presets.ram_need(job.step, job.params)
-    ):  # a fresh process loads the models
+    if (
+        not _resident(job) or (job.step == "concepts" and job.params.get("generator") == "krea")
+    ) and (ram := presets.ram_need(job.step, job.params)):  # a fresh process loads the models
         total_ram, free_ram = presets.ram_gb()
         if free_ram < ram:
             disk = (
                 job.step == "concepts"
                 and job.params.get("generator") == "krea"
+                and job.params.get("backend", "q6") == "q6"
                 and not job.params.get("disk")
             )
             return {
@@ -631,7 +632,7 @@ def _oom_message(step: str, need: float | None, budget: float | None, message: s
     """A step's own OOM, with what it may use here and what it measured on the reference laptop."""
     here = f": it may use {budget:.1f} GB of this GPU" if budget else ""
     there = f", it needed about {need:.1f} GB on the 16 GB reference laptop" if need else ""
-    if step in ("direct3d", "vecshape", "export") or (
+    if step in ("direct3d", "vecshape", "normal", "export") or (
         step == "concepts" and need != presets.VRAM_GB["concepts"]
     ):
         there = f", estimated budget {need:.1f} GB" if need else ""

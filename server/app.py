@@ -470,13 +470,33 @@ def start_pipeline(body: PipelineRequest):
     asset_id = body.asset_id
     if body.dry_run:
         return pipelines.start(asset_id, body.parent, plan, dry_run=True)
+    preview = pipelines.start(asset_id, body.parent, plan, dry_run=True)
+    refiners = [row for row in preview["steps"] if row["step"] == "direct3d"]
+    normals = any(row["step"] == "normal" for row in preview["steps"])
+    if refiners or normals:
+        # Check optional stages before a long image/mesh generation creates unusable work.
+        # Plans remain available before installation, without probing CUDA or downloading weights.
+        resolutions = [row["params"].get("resolution", 1024) for row in refiners]
+        if any(type(r) is not int or r not in (512, 1024, 1536) for r in resolutions):
+            raise ApiError(400, "bad_params", "Direct3D resolution must be 512, 1024 or 1536.")
+        available = geometry()
+        if normals and not available["normals"]:
+            raise ApiError(
+                400, "missing_input", "Install Surface normals for Direct3D under Effigy Setup."
+            )
+        resolution = max(resolutions, default=0)
+        if resolution > available["resolution"]:
+            raise ApiError(
+                400,
+                "missing_input",
+                f"Run install-direct3d.bat --only direct3d --resolution {resolution}.",
+            )
     if not asset_id:
         if not body.name.strip():
             raise ApiError(
                 400, "bad_params", "Supply name for a new asset, or asset_id to continue."
             )
         # Reject malformed chains before creating an asset. A dry run starts no work.
-        preview = pipelines.start("", None, plan, dry_run=True)
         if any(
             row["step"] == "export" and "reference" in row["params"].get("sfx", {})
             for row in preview["steps"]
@@ -531,7 +551,7 @@ def studio_status():
         "geometry": geometry(),
         "environments": {
             v: jobs.venv_python(v).is_file()
-            for v in (*jobs.VENV_GROUP, ".venv-sfx", ".venv-direct3d")
+            for v in (*jobs.VENV_GROUP, ".venv-sfx", ".venv-direct3d", ".venv-krea-w4a4")
         },
         "blender_installed": blender_install.blender_exe().is_file(),
         "recipes": recipes.RECIPES,
@@ -551,6 +571,7 @@ def geometry():
     def available(step, resolution):
         return (
             jobs.venv_python(".venv-direct3d").is_file()
+            and (step != "direct3d" or ext.runtime_ready(step))
             and (ext.SOURCES[step][0] / step / "pipeline.py").is_file()
             and all(
                 (root / folder / name).is_file()
@@ -559,9 +580,12 @@ def geometry():
             )
         )
 
+    normals = [e for e in models.entries() if "normals" in e["groups"]]
     return {
         "vecshape": available("vecshape", 512),
         "resolution": next((r for r in reversed(ext.STAGES) if available("direct3d", r)), 0),
+        "version": "1.1",
+        "normals": bool(normals) and all(not models.state(e)["bad"] for e in normals),
     }
 
 
@@ -578,7 +602,7 @@ def list_models():
 
 @app.post("/api/models/install", status_code=202)
 def install_models(body: Install):
-    if body.group == "krea" and not body.accept_krea_license:
+    if body.group in ("krea", "krea-w4a4") and not body.accept_krea_license:
         raise ApiError(
             400, "bad_request", "Review and accept the Krea 2 Community License in Setup first."
         )

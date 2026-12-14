@@ -65,10 +65,13 @@ def _reference(options: dict, seed: int, character: bool, add) -> None:
         _require(_text(prompt), "Expected a nonempty prompt.")
         generator = options.get("generator", "krea")
         _require(generator in ("krea", "zimage"), "Expected generator krea or zimage.")
+        backend = options.get("backend", "q6")
+        _require(backend in ("q6", "w4a4"), "Choose backend q6 or w4a4.")
+        _require("backend" not in options or generator == "krea", "Only Krea has a backend option.")
         disk = options.get("disk", False)
         _require(
-            type(disk) is bool and (not disk or generator == "krea"),
-            "Only Krea supports disk streaming.",
+            type(disk) is bool and (not disk or (generator == "krea" and backend == "q6")),
+            "Only the Krea q6 backend supports disk streaming.",
         )
         add(
             "brief",
@@ -76,6 +79,8 @@ def _reference(options: dict, seed: int, character: bool, add) -> None:
             {"prompt": prompt.strip(), "category": "character" if character else "prop"},
         )
         params = {"generator": generator, "n": 1, "seed": seed}
+        if backend == "w4a4":
+            params["backend"] = backend
         if disk:
             params["disk"] = True
         add("concepts", "concepts", params)
@@ -128,9 +133,14 @@ def _animate(options: dict, seed: int, skin: str, add) -> None:
 
 def build(recipe: str, options: dict, parent: str | None = None) -> list[dict]:
     """game-prop and game-character generate a game mesh. Give a prompt or a parent version, never both.
-    For text use generator krea (default) or zimage, disk true for Krea SSD streaming. One image is made.
+    For text use generator krea (default) or zimage. Krea backend defaults to q6, with disk true for SSD
+    streaming. The optional w4a4 backend uses Nunchaku without disk streaming. One image is made.
     For a parent use the prepared image from import_file, prepare true for raw uploads, or pick 0–3 for concepts.
     Choose preset draft, fast (default), faithful, faithful-hq or faithful-hd. Seed defaults to 7 (0–2147483647).
+    Set refine to preview, balanced or detail for a Direct3D V3 1.1 pass before mesh preparation and baking.
+    refine defaults to off. Direct3D's INT8 models and DINOv3 encoder must be installed separately.
+    With refinement enabled, conditioning image (default) uses the picture. conditioning normal first predicts
+    aligned normals with the optional Marigold 1.1 model. The geometry generator still uses the original picture.
     game-character fits and skins a humanoid. Use canon false to skip the default A-pose redraw.
     Use clips (default ["Idle_A","Walk","Jog"]) or motion_prompt with motion_seconds (0.5–10, default 5).
     animated-export validates and exports an already animated parent. On a skinned parent supply clips or
@@ -149,8 +159,10 @@ def build(recipe: str, options: dict, parent: str | None = None) -> list[dict]:
         allowed.add("canon")
     if character or prop:
         _require(("prompt" in options) != bool(parent), "Supply a prompt or an input version.")
-        allowed.update(("preset", "seed"))
-        allowed.update(("prepare", "pick") if parent else ("prompt", "generator", "disk"))
+        allowed.update(("preset", "seed", "refine", "conditioning"))
+        allowed.update(
+            ("prepare", "pick") if parent else ("prompt", "generator", "backend", "disk")
+        )
     else:
         _require(bool(parent), "animated-export needs an input version.")
         if "motion_prompt" in options:
@@ -177,13 +189,40 @@ def build(recipe: str, options: dict, parent: str | None = None) -> list[dict]:
         preset = options.get("preset", "fast")
         _require(preset in presets.GENERATE, f"Choose a 3D preset from {presets.GENERATE}.")
         settings = presets.PRESETS["trellis2"][preset]
+        refine = options.get("refine", "off")
+        _require(
+            refine in ("off", "preview", "balanced", "detail"),
+            "Choose refine off, preview, balanced or detail.",
+        )
+        conditioning = options.get("conditioning", "image")
+        _require(conditioning in ("image", "normal"), "Choose conditioning image or normal.")
+        _require(
+            "conditioning" not in options or refine != "off",
+            "conditioning requires refinement. Choose refine preview, balanced or detail.",
+        )
         faces = 10_000 if prop else 15_000
         check = {"max_triangles": faces}
-        add("geometry", "trellis2", {"preset": preset, "seed": seed})
+        reference = steps[-1]["id"] if steps else "input"
+        if conditioning == "normal":
+            add("normal", "normal", {"seed": seed}, reference)
+        add(
+            "geometry",
+            "trellis2",
+            {"preset": preset, "seed": seed},
+            reference if conditioning == "normal" else None,
+        )
+        if refine != "off":
+            params = {"preset": refine, "seed": seed}
+            if conditioning == "normal":
+                params["reference"] = {"$version": "normal"}
+            add("detail", "direct3d", params)
         add("clean", "clean", {})
         add("remesh", "remesh", {"faces": faces})
         add("uv", "uv", {})
-        add("bake", "bake", {"texture_size": settings["texture_size"]})
+        bake = {"texture_size": settings["texture_size"]}
+        if refine != "off":
+            bake.update(normal_map=True, hi_denoise=2)
+        add("bake", "bake", bake)
         target = "bake"
         if character:
             if settings["weights"] == "faithful":  # Only Pixal3D has an aligned reference camera.

@@ -93,6 +93,70 @@ def test_prop_with_alternate_generator_and_draft_textures():
     assert "skin" not in rows
 
 
+def test_optional_krea_backend_keeps_reference_flow_and_q6_defaults():
+    options = {"prompt": "cart", "generator": "krea"}
+    default = recipes.build("game-prop", options)
+    assert recipes.build("game-prop", options | {"backend": "q6"}) == default
+    steps = recipes.build("game-prop", options | {"backend": "w4a4"})
+    result = pipelines.start("", None, steps, dry_run=True)
+    rows = {s["id"]: s for s in result["steps"]}
+    assert rows["concepts"]["params"] == {"generator": "krea", "backend": "w4a4", "n": 1, "seed": 7}
+    assert rows["prep"]["on"] == "concepts" and rows["geometry"]["on"] == "prep"
+
+
+@pytest.mark.parametrize("recipe,preset", [("game-prop", "fast"), ("game-character", "faithful")])
+@pytest.mark.parametrize("refine", ["preview", "balanced", "detail"])
+def test_refined_mesh_reaches_preparation_bake_and_export(recipe, preset, refine):
+    plan = recipes.build(recipe, {"prompt": "armored scout", "preset": preset, "refine": refine})
+    result = pipelines.start("", None, plan, dry_run=True)
+    rows = {s["id"]: s for s in result["steps"]}
+    assert rows["detail"]["step"] == "direct3d" and rows["detail"]["on"] == "geometry"
+    assert rows["detail"]["params"] == presets.PRESETS["direct3d"][refine] | {"seed": 7}
+    assert rows["clean"]["on"] == "detail"
+    assert rows["remesh"]["on"] == "clean" and rows["uv"]["on"] == "remesh"
+    assert rows["bake"]["on"] == "uv"
+    assert rows["bake"]["params"]["normal_map"] is True
+    assert rows["bake"]["params"]["hi_denoise"] == 2
+    assert rows["check"]["on"] == rows["export"]["on"]
+    if recipe == "game-character":
+        assert rows["project"]["on"] == "bake" and rows["fit"]["on"] == "project"
+        assert rows["skin"]["on"] == "fit" and rows["animate"]["on"] == "skin"
+        assert rows["export"]["on"] == "animate"
+    else:
+        assert rows["export"]["on"] == "bake"
+
+
+def test_refinement_is_explicit_and_opt_in():
+    params = {"prompt": "crystal"}
+    original = recipes.build("game-prop", params)
+    assert recipes.build("game-prop", params | {"refine": "off"}) == original
+    assert all(row["step"] != "direct3d" for row in original)
+    assert next(row for row in original if row["step"] == "bake")["params"] == {
+        "texture_size": 2048
+    }
+
+
+@pytest.mark.parametrize(
+    "recipe,options,parent,source",
+    [
+        ("game-character", {"prompt": "scout"}, None, "posed"),
+        ("game-character", {"canon": False}, "001_prep", "input"),
+        ("game-prop", {"prepare": True}, "001_upload", "prep"),
+    ],
+)
+def test_normal_reference_branches_without_replacing_generator_picture(
+    recipe, options, parent, source
+):
+    options |= {"refine": "balanced", "conditioning": "normal", "seed": 31}
+    plan = recipes.build(recipe, options, parent)
+    rows = {s["id"]: s for s in pipelines.start("", None, plan, dry_run=True)["steps"]}
+    assert rows["normal"]["step"] == "normal" and rows["normal"]["params"] == {"seed": 31}
+    assert rows["normal"]["on"] == rows["geometry"]["on"] == source
+    assert rows["detail"]["on"] == "geometry"
+    assert rows["detail"]["params"]["reference"] == {"$version": "normal"}
+    assert rows["clean"]["on"] == "detail"
+
+
 @pytest.mark.parametrize("preset", presets.GENERATE)
 def test_presets_and_existing_inputs(preset):
     plan = recipes.build("game-prop", {"prepare": True, "preset": preset}, "001_upload")
@@ -121,7 +185,20 @@ def test_existing_motion_and_rig_variants():
         {"prompt": ""},
         {"generator": "unsupported"},
         {"generator": "zimage", "disk": True},
+        {"generator": "zimage", "backend": "w4a4"},
+        {"generator": "zimage", "backend": "q6"},
+        {"backend": "w4a4", "disk": True},
+        {"backend": "fp8"},
+        {"backend": None},
         {"preset": "retexture"},
+        {"refine": "ultra"},
+        {"refine": "auto"},
+        {"refine": True},
+        {"refine": None},
+        {"conditioning": "image"},
+        {"conditioning": "normal", "refine": "off"},
+        {"conditioning": "clay", "refine": "balanced"},
+        {"conditioning": True, "refine": "balanced"},
         {"profile": "print"},
         {"allow_restricted": True},
         {"canon": 1},
@@ -155,6 +232,8 @@ def test_rejects_bad_parameters_before_generation(options):
         ("game-prop", {"sfx": {"prompt": "test", "sync": "feet"}}, "002_prep"),
         ("animated-export", {}, None),
         ("animated-export", {"motion_seconds": 1}, "001_anim"),
+        ("animated-export", {"refine": "balanced"}, "001_anim"),
+        ("animated-export", {"conditioning": "normal"}, "001_anim"),
     ],
 )
 def test_rejects_wrong_inputs(recipe, options, parent):

@@ -3,8 +3,24 @@
 from itertools import pairwise
 
 import torch
-from torch.nn.attention.varlen import varlen_attn
 from torch.nn.functional import scaled_dot_product_attention
+
+try:
+    from torch.nn.attention.varlen import varlen_attn
+except ImportError:
+    varlen_attn = None
+
+
+def attention_backend(device) -> str:
+    """Torch 2.11's variable-length FlashAttention supports Ampere and later CUDA GPUs."""
+    device = torch.device(device)
+    native = (
+        device.type == "cuda"
+        and varlen_attn is not None
+        and torch.backends.cuda.is_flash_attention_available()
+        and torch.cuda.get_device_capability(device)[0] >= 8
+    )
+    return "pytorch_varlen" if native else "pytorch_sdpa"
 
 
 def _sdpa(q, k, v, mask=None):
@@ -22,7 +38,7 @@ def flash_attn_varlen_kvpacked_func(q, kv, cq, ck, max_q, max_k):
     # Single-image inference: cross-attention has one full sequence. No padding or host sync.
     if len(cq) == 2:
         return _sdpa(q[None], k[None], v[None])[0]
-    if q.is_cuda and torch.backends.cuda.is_flash_attention_available():
+    if attention_backend(q.device) == "pytorch_varlen":
         return varlen_attn(q, k, v, cq, ck, max_q, max_k)
     qs, ks = cq.tolist(), ck.tolist()
     return torch.cat(
@@ -34,7 +50,7 @@ def flash_attn_varlen_kvpacked_func(q, kv, cq, ck, max_q, max_k):
 
 
 def flash_attn_varlen_qkvpacked_func(qkv, offsets, longest):
-    if qkv.is_cuda and torch.backends.cuda.is_flash_attention_available():
+    if attention_backend(qkv.device) == "pytorch_varlen":
         return varlen_attn(*qkv.unbind(1), offsets, offsets, longest, longest)
     # Some Windows builds lack the variable-length CUDA kernel. Group sparse windows
     # into power-of-two buckets. Mask every padded key, discard padded queries.

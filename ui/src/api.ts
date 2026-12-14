@@ -60,7 +60,7 @@ export type Model = {
   bytes: number;
   missing_bytes: number;
 };
-export type GeometryStatus = { vecshape: boolean; resolution: number };
+export type GeometryStatus = { vecshape: boolean; resolution: number; version: string; normals: boolean };
 export type Check = { id: string; recommended?: string; level: "ok" | "warn" | "bad"; label: string; detail: string; budget_gb?: number; too_big?: TooBig[] };
 // M45: a variant this card can never run; M46b: the 3D model by its preset, `reason` when the card cannot run it at
 // all; M46c: `group`, the download that variant needs
@@ -183,7 +183,7 @@ export const api = {
   setBlenderSetup: (start: boolean, exe: string) => call<BlenderSetup>("POST", "/api/setup/blender", { start, exe }),
   models: () => call<Model[]>("GET", "/api/models"),
   installModels: (group: string, repair = false, acceptKrea = false) =>
-    call<{ job_id: string }>("POST", "/api/models/install", { group, repair, ...(group === "krea" && { accept_krea_license: acceptKrea }) }),
+    call<{ job_id: string }>("POST", "/api/models/install", { group, repair, ...(["krea", "krea-w4a4"].includes(group) && { accept_krea_license: acceptKrea }) }),
   environments: () => call<Env[]>("GET", "/api/environments"),
   geometry: () => call<GeometryStatus>("GET", "/api/setup/geometry"),
   machine: () => call<Check[]>("GET", "/api/setup/machine"),

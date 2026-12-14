@@ -48,20 +48,26 @@ def test_optional_status_and_benchmark(tmp_path, monkeypatch):
 
     monkeypatch.setenv("EFFIGY_MODELS", str(tmp_path))
     monkeypatch.setattr(jobs, "venv_python", lambda venv: tmp_path / "python.exe")
-    assert geometry() == {"vecshape": False, "resolution": 0}
+    extra = {"normals": False, "version": "1.1"}
+    assert geometry() == {"vecshape": False, "resolution": 0, **extra}
     (tmp_path / "python.exe").touch()
     for step in ("vecshape", "direct3d"):
-        monkeypatch.setitem(ext.SOURCES, step, (tmp_path, *ext.SOURCES[step][1:]))
-        (tmp_path / step).mkdir()
-        (tmp_path / step / "pipeline.py").touch()
+        source = tmp_path / ("worker_" + step)
+        monkeypatch.setitem(ext.SOURCES, step, (source, *ext.SOURCES[step][1:]))
+        (source / step).mkdir(parents=True)
+        (source / step / "pipeline.py").touch()
+        (source / step / "__init__.py").touch()
+        (source / "EFFIGY_SOURCE.sha256").write_text(ext.SOURCES[step][3])
         for _, _, folder, files in ext._models(step, 1024):
             for name in files:
                 path = tmp_path / folder / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
-    assert geometry() == {"vecshape": True, "resolution": 1024}
+    assert geometry() == {"vecshape": True, "resolution": 1024, **extra}
     (tmp_path / ext.D3D_FOLDER / "shape_transformers_1024/model.safetensors").unlink()
-    assert geometry() == {"vecshape": True, "resolution": 512}
+    assert geometry() == {"vecshape": True, "resolution": 512, **extra}
+    (ext.SOURCES["direct3d"][0] / "EFFIGY_SOURCE.sha256").write_text("old source")
+    assert geometry()["resolution"] == 0
     checks = {row[0]: row for row in gpu_report.PROBES}
-    assert checks["direct3d"][-1] == "vecshape"
+    assert checks["direct3d"][-1] == "fast"
     assert {checks[k][2]["seed"] for k in ("draft", "fast", "vecshape", "direct3d")} == {7}
